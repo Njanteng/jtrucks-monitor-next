@@ -1,0 +1,1450 @@
+<div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+  <div class="app-shell">
+    <!-- ═══════════════ SIDEBAR ═══════════════ -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand">
+        <div class="sidebar__logo"><img src="/logo.svg" alt=""></div>
+        <div class="sidebar__brand-text">
+          <span class="sidebar__brand-name">JTrucks Monitor</span>
+          <span class="sidebar__brand-sub">Supervision </span>
+        </div>
+      </div>
+
+      <div class="sidebar__app-select">
+        <select class="form-select" id="app-select" aria-label="Sélecteur d'application">
+          <option value="toutes">Toutes</option>
+          <option value="commande">Commande</option>
+          <option value="voyage">Voyage</option>
+          <option value="caisse">Caisse</option>
+          <option value="carburation">Carburation</option>
+          <option value="guerite">Guérite</option>
+          <option value="facturation">Facturation</option>
+          <option value="administration">Administration</option>
+        </select>
+      </div>
+
+      <nav class="sidebar__nav custom-scroll">
+        <div class="sidebar__section">
+          <span class="sidebar__section-label">Supervision</span>
+          <a href="#" class="nav-link active" data-tab="dashboard"><i class="bi bi-grid-1x2"></i><span>Tableau de bord</span></a>
+          <a href="#" class="nav-link" data-tab="statistiques"><i class="bi bi-bar-chart-line"></i><span>Statistiques</span></a>
+          <a href="#" class="nav-link" data-tab="rapports"><i class="bi bi-file-earmark-text"></i><span>Rapports</span></a>
+          <a href="#" class="nav-link" data-tab="exploitation"><i class="bi bi-truck"></i><span>Exploitation</span></a>
+        </div>
+        <div class="sidebar__section">
+          <span class="sidebar__section-label">Applications</span>
+          <a href="#" class="nav-link" data-tab="commande"><i class="bi bi-bag-check"></i><span>Commande</span></a>
+          <a href="#" class="nav-link" data-tab="voyage"><i class="bi bi-signpost-2"></i><span>Voyage</span></a>
+          <a href="#" class="nav-link" data-tab="caisse"><i class="bi bi-safe"></i><span>Caisse</span></a>
+          <a href="#" class="nav-link" data-tab="carburation"><i class="bi bi-fuel-pump"></i><span>Carburation</span></a>
+          <a href="#" class="nav-link" data-tab="guerite"><i class="bi bi-door-open"></i><span>Guérite</span></a>
+          <a href="#" class="nav-link" data-tab="facturation"><i class="bi bi-receipt"></i><span>Facturation</span></a>
+          <a href="#" class="nav-link" data-tab="administration"><i class="bi bi-building"></i><span>Administration</span></a>
+        </div>
+      </nav>
+
+      <div class="sidebar__footer">
+        <div class="sidebar__status">
+          <span class="status-dot"></span>
+          <span class="sidebar__status-text">Système opérationnel</span>
+        </div>
+        <div class="sidebar__user">
+          <div class="sidebar__avatar" id="sidebar-fullname-initials"></div>
+          <div class="sidebar__user-meta">
+            <div class="sidebar__user-fullname" id="sidebar-fullname"></div>
+            <div class="sidebar__user-name" id="sidebar-username"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ═══════════════ ZONE PRINCIPALE ═══════════════ -->
+    <div class="main-zone">
+      <header class="topbar">
+        <div class="topbar__left">
+          <button type="button" class="topbar__toggle" id="sidebar-toggle" aria-label="Toggle menu">
+            <i class="bi bi-list"></i>
+          </button>
+          <div class="breadcrumb-trail">
+            <span>JTrucks Monitor</span>
+            <span class="sep">›</span>
+            <span class="current" id="breadcrumb-current">Tableau de bord</span>
+          </div>
+        </div>
+
+        <div class="topbar__right">
+          <button type="button" class="period-btn" id="btn-about"><i class="bi bi-info-circle"></i><span>À propos</span></button>
+          <div class="period-selector">
+            <button type="button" class="period-btn" id="period-btn">
+              <i class="bi bi-calendar3"></i>
+              <span class="label" id="period-label">Aujourd'hui</span>
+              <i class="bi bi-chevron-down" style="font-size:11px"></i>
+            </button>
+            <div class="period-dropdown" id="period-dropdown"></div>
+          </div>
+
+          <!-- <div class="global-search">
+            <i class="bi bi-search"></i>
+            <input type="search" placeholder="Rechercher…" aria-label="Recherche globale" />
+          </div> -->
+
+          <!-- <button type="button" class="topbar__icon-btn" id="btn-notifications" aria-label="Notifications">
+            <i class="bi bi-bell"></i>
+            <span class="topbar__badge"></span>
+          </button> -->
+
+          <button type="button" class="topbar__user-btn" id="btn-user-menu" aria-label="Menu utilisateur">
+            <div class="sidebar__avatar" id="topbar-fullname-initials"></div>
+            <div class="topbar__user-meta">
+              <div class="sidebar__user-fullname" id="topbar-fullname"></div>
+              <div class="sidebar__user-name" id="topbar-username"></div>
+            </div>
+            <i class="bi bi-chevron-down" style="font-size:11px"></i>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+
+        <!-- ════ ONGLET 1 — TABLEAU DE BORD ════ -->
+        <section class="tab-panel" id="tab-dashboard">
+          <div class="page-header">
+            <div>
+              <div class="page-header__title-row">
+                <h1>Tableau de bord général</h1>
+                <span class="live-badge"><span class="dot"></span> Données en direct</span>
+              </div>
+              <p class="page-header__sub">Vue consolidée de l'activité transport</p>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+
+          <!-- <div class="app-chips">
+            <button type="button" class="app-chip active" data-app="toutes">Toutes</button>
+            <button type="button" class="app-chip" data-app="commande">Commande</button>
+            <button type="button" class="app-chip" data-app="voyage">Voyage</button>
+            <button type="button" class="app-chip" data-app="caisse">Caisse</button>
+            <button type="button" class="app-chip" data-app="carburation">Carburation</button>
+            <button type="button" class="app-chip" data-app="guerite">Guérite</button>
+            <button type="button" class="app-chip" data-app="facturation">Facturation</button>
+            <button type="button" class="app-chip" data-app="administration">Administration</button>
+          </div> -->
+
+          <!-- Ligne 1 — Cartes de synthèse (non cliquables) -->
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <div class="big-card big-card--summary" id="big-card-ca">
+                <div class="big-card__header">
+                  <div class="big-card__icon primary"><i class="bi bi-currency-exchange"></i></div>
+                  <div class="big-card__title">Finance</div>
+                </div>
+                <div class="big-card__top">
+                  <span class="big-card__label">Montant Commandes</span>
+                  <span class="period-pill">Aujourd'hui</span>
+                </div>
+                <div class="big-card__value font-mono" id="big-ca-value">—</div>
+                <div id="big-ca-trend" class="trend up"></div>
+                <div class="big-card__sparkline"><canvas id="sparkline-ca"></canvas></div>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="big-card big-card--summary" id="big-card-exploit" role="button" tabindex="0" aria-label="Ouvrir le module Exploitation">
+                <div class="big-card__header">
+                  <div class="big-card__icon info"><i class="bi bi-truck"></i></div>
+                  <div class="big-card__title">Exploitation</div>
+                </div>
+                <div class="big-card__top">
+                  <span class="big-card__label">Ressources disponibles</span>
+                  <span class="realtime-pill"><span class="dot"></span> Temps réel</span>
+                </div>
+                <div class="exploit-row"><span>Véhicules disponibles</span><strong id="exploit-camions-count">—</strong></div>
+                <div class="progress-slim"><span id="exploit-camions-bar" class="success" style="width:0%"></span></div>
+                <div class="exploit-row"><span>Chauffeurs disponibles</span><strong id="exploit-chauffeurs-count">—</strong></div>
+                <div class="progress-slim"><span id="exploit-chauffeurs-bar" class="info" style="width:0%"></span></div>
+                <div class="exploit-row"><span>Assistants disponibles</span><strong id="exploit-assistants-count">—</strong></div>
+                <div class="progress-slim"><span id="exploit-assistants-bar" class="warning" style="width:0%"></span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Ligne 2 — 6 cartes applicatives (cliquables, ouvrent leur section) -->
+          <div class="app-summary-grid stagger mb-3" id="app-summary-grid"></div>
+
+          <!-- CA + Voyages charts -->
+          <div class="row g-3">
+            <div class="col-lg-6">
+              <div class="panel">
+                <div class="panel__header">
+                  <div>
+                    <div class="panel__title">Évolution du Montant Commandes</div>
+                    <div class="panel__subtitle" id="subtitle-ca-evolution">Aujourd'hui · millions FCFA</div>
+                  </div>
+                </div>
+                <div class="panel__body"><div class="chart-box"><canvas id="chart-ca-evolution"></canvas></div></div>
+              </div>
+            </div>
+            <div class="col-lg-6">
+              <div class="panel">
+                <div class="panel__header">
+                  <div>
+                    <div class="panel__title">Nombre de voyages</div>
+                    <div class="panel__subtitle" id="subtitle-voyages">Aujourd'hui</div>
+                  </div>
+                </div>
+                <div class="panel__body"><div class="chart-box"><canvas id="chart-voyages"></canvas></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Workflow -->
+          <div class="panel">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Workflow des dossiers</div>
+                <div class="panel__subtitle">Répartition par statut</div>
+              </div>
+            </div>
+            <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-workflow"></canvas></div></div>
+          </div>
+
+          <!-- Horaire + Statut voyages -->
+          <div class="row g-3">
+            <div class="col-lg-7">
+              <div class="panel">
+                <div class="panel__header">
+                  <div>
+                    <div class="panel__title">Distribution horaire des activités</div>
+                    <div class="panel__subtitle">00h – 23h</div>
+                  </div>
+                </div>
+                <div class="panel__body"><div class="chart-box"><canvas id="chart-hourly"></canvas></div></div>
+              </div>
+            </div>
+            <div class="col-lg-5">
+              <div class="panel">
+                <div class="panel__header">
+                  <div>
+                    <div class="panel__title">Statut des voyages</div>
+                    <div class="panel__subtitle">Période sélectionnée</div>
+                  </div>
+                </div>
+                <div class="panel__body"><div class="chart-box"><canvas id="chart-voyage-status"></canvas></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Flux -->
+          <div class="panel">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Répartition des flux</div>
+                <div class="panel__subtitle">Encaissements · Décaissements · Facturation (M FCFA)</div>
+              </div>
+            </div>
+            <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-flux"></canvas></div></div>
+          </div>
+
+          <!-- Activité + HSE (Point 6 : Alertes et Incidents regroupés dans un seul bloc HSE) -->
+          <div class="row g-3">
+            <div class="col-lg-6">
+              <div class="panel">
+                <div class="panel__header">
+                  <div>
+                    <div class="panel__title">Activité récente</div>
+                    <div class="panel__subtitle">Timeline en direct</div>
+                  </div>
+                </div>
+                <div class="panel__body"><div class="timeline custom-scroll" id="activity-timeline"></div></div>
+              </div>
+            </div>
+            <div class="col-lg-6">
+              <div class="panel hse-panel">
+                <div class="panel__header">
+                  <div>
+                    <div class="panel__title"><i class="bi bi-shield-exclamation"></i> QHSE</div>
+                    <div class="panel__subtitle">Alertes &amp; Incidents</div>
+                  </div>
+                </div>
+                <div class="panel__body">
+                  <div class="hse-block">
+                    <div class="hse-block__title">Alertes</div>
+                    <div class="alert-list custom-scroll" id="alert-list"></div>
+                  </div>
+                  <!-- <div class="hse-block">
+                    <div class="hse-block__title">Incidents</div>
+                    <div class="incident-filters">
+                      <button type="button" class="active" data-filter="all">Tous</button>
+                      <button type="button" data-filter="critique">Critique</button>
+                      <button type="button" data-filter="modere">Modéré</button>
+                    </div>
+                    <div id="incident-list"></div>
+                  </div> -->
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Carte Leaflet -->
+          <div class="panel map-panel">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Localisation de la flotte</div>
+                <div class="panel__subtitle">Positions GPS des véhicules</div>
+              </div>
+            </div>
+            <div class="panel__body panel__body--flush" style="position:relative">
+              <div id="fleet-map"></div>
+              <div class="map-empty-overlay hidden" id="map-empty-overlay">
+                <i class="bi bi-geo-alt"></i> Positions GPS non disponibles
+              </div>
+            </div>
+          </div>
+
+          <!-- Derniers voyages -->
+          <div class="panel">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Derniers voyages</div>
+                <div class="panel__subtitle">Liste des départs récents</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-voyages-recents-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-voyages-recents-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search">
+                <i class="bi bi-search"></i>
+                <input type="search" id="search-voyages" class="panel__search-input" placeholder="Filtrer les voyages…" />
+              </div>
+              <div class="search-result-count" id="search-voyages-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Statut</th>
+                      <th>Numéro du voyage</th>
+                      <th>Camion</th>
+                      <th>Chauffeur</th>
+                      <th>Assistant</th>
+                      <th>Trajet</th>
+                      <th>Départ</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-voyages"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-voyages"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET 2 — STATISTIQUES ════ -->
+        <section class="tab-panel" id="tab-statistiques" hidden>
+          <div class="page-header">
+            <div>
+              <h1>Statistiques</h1>
+              <p class="page-header__sub">Vision Direction Générale — performance, rentabilité, taux de transformation et utilisation des ressources</p>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+
+          <div class="stats-columns">
+          <div class="panel panel--clickable" data-stat-block="top_clients">
+            <div class="panel__header"><div class="panel__title">Top Clients</div><div class="panel__actions"><button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="top_clients" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i> Agrandir</button></div></div>
+            <div class="panel__body">
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Client</th><th>Montant</th></tr></thead>
+                  <tbody id="tbody-stat-clients"></tbody>
+                </table>
+              </div>
+              <div class="chart-box chart-box--sm"><canvas id="chart-stat-clients"></canvas></div>
+            </div>
+          </div>
+
+          <div class="panel panel--clickable" data-stat-block="top_chauffeurs">
+            <div class="panel__header"><div class="panel__title">Top Chauffeurs</div><div class="panel__actions"><button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="top_chauffeurs" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i> Agrandir</button></div></div>
+            <div class="panel__body">
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Chauffeur</th><th>Voyages</th></tr></thead>
+                  <tbody id="tbody-stat-chauffeurs"></tbody>
+                </table>
+              </div>
+              <div class="chart-box chart-box--sm"><canvas id="chart-stat-chauffeurs"></canvas></div>
+            </div>
+          </div>
+
+          <div class="panel panel--clickable" data-stat-block="top_vehicules">
+            <div class="panel__header"><div class="panel__title">Top Véhicules</div><div class="panel__actions"><button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="top_vehicules" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i> Agrandir</button></div></div>
+            <div class="panel__body">
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Véhicule</th><th>Voyages</th></tr></thead>
+                  <tbody id="tbody-stat-vehicules"></tbody>
+                </table>
+              </div>
+              <div class="chart-box chart-box--sm"><canvas id="chart-stat-vehicules"></canvas></div>
+            </div>
+          </div>
+
+          <!-- ═══ 1. Performance des logisticiens ═══ -->
+          <div class="panel panel--clickable" data-stat-block="logisticiens">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Performance des logisticiens</div>
+                <div class="panel__subtitle">Classement par nombre de voyages gérés</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh btn-export-csv" id="btn-csv-stat-logisticiens"><i class="bi bi-filetype-csv"></i> Exporter en CSV</button>
+                <button type="button" class="btn-refresh btn-export-pdf" id="btn-pdf-stat-logisticiens"><i class="bi bi-file-earmark-pdf"></i> Exporter en PDF</button>
+                <button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="logisticiens" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i></button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="table-toolbar">
+                <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-stat-logisticiens" placeholder="Rechercher un logisticien…" /></div>
+                <span class="search-result-count" id="search-stat-logisticiens-count"></span>
+              </div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-stat-logisticiens">
+                    <tr>
+                      <th data-sort-key="rang" class="cell-num">Rang <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="logisticien">Logisticien <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="voyages" class="cell-num">Nombre de voyages gérés <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-stat-logisticiens"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-stat-logisticiens"></div>
+              <div class="chart-box--auto" id="chartwrap-stat-logisticiens"><canvas id="chart-stat-logisticiens"></canvas></div>
+            </div>
+          </div>
+
+          <!-- ═══ 2. Top chauffeurs ═══ -->
+          <div class="panel panel--clickable" data-stat-block="rentables">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Top chauffeurs</div>
+                <div class="panel__subtitle">Classement des chauffeurs selon le nombre de voyages réalisés</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh btn-export-csv" id="btn-csv-stat-rentables"><i class="bi bi-filetype-csv"></i> Exporter en CSV</button>
+                <button type="button" class="btn-refresh btn-export-pdf" id="btn-pdf-stat-rentables"><i class="bi bi-file-earmark-pdf"></i> Exporter en PDF</button>
+                <button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="rentables" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i></button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="table-toolbar">
+                <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-stat-rentables" placeholder="Rechercher un chauffeur…" /></div>
+                <span class="search-result-count" id="search-stat-rentables-count"></span>
+              </div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-stat-rentables">
+                    <tr>
+                      <th data-sort-key="rang" class="cell-num">Rang <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="chauffeur">Chauffeur <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="matricule">Matricule <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="nbVoyages" class="cell-num">Nombre de voyages <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-stat-rentables"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-stat-rentables"></div>
+              <div class="chart-box--auto" id="chartwrap-stat-rentables"><canvas id="chart-stat-rentables"></canvas></div>
+            </div>
+          </div>
+
+          <!-- ═══ 3. Performance des commerciaux ═══ -->
+          <div class="panel panel--clickable" data-stat-block="commerciaux">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Performance des commerciaux</div>
+                <div class="panel__subtitle">Classement par nombre de commandes gérées</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh btn-export-csv" id="btn-csv-stat-commerciaux"><i class="bi bi-filetype-csv"></i> Exporter en CSV</button>
+                <button type="button" class="btn-refresh btn-export-pdf" id="btn-pdf-stat-commerciaux"><i class="bi bi-file-earmark-pdf"></i> Exporter en PDF</button>
+                <button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="commerciaux" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i></button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="table-toolbar">
+                <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-stat-commerciaux" placeholder="Rechercher un commercial…" /></div>
+                <span class="search-result-count" id="search-stat-commerciaux-count"></span>
+              </div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-stat-commerciaux">
+                    <tr>
+                      <th data-sort-key="rang" class="cell-num">Rang <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="commercial">Commercial <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="commandes" class="cell-num">Nombre de commandes <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="clients" class="cell-num">Clients distincts <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-stat-commerciaux"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-stat-commerciaux"></div>
+              <div class="chart-box--auto" id="chartwrap-stat-commerciaux"><canvas id="chart-stat-commerciaux"></canvas></div>
+            </div>
+          </div>
+
+          <!-- ═══ 5. Performance des gestionnaires ═══ -->
+          <div class="panel panel--clickable" data-stat-block="gestionnaires">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Performance des gestionnaires</div>
+                <div class="panel__subtitle">Classement par nombre de dossiers gérés</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh btn-export-csv" id="btn-csv-stat-gestionnaires"><i class="bi bi-filetype-csv"></i> Exporter en CSV</button>
+                <button type="button" class="btn-refresh btn-export-pdf" id="btn-pdf-stat-gestionnaires"><i class="bi bi-file-earmark-pdf"></i> Exporter en PDF</button>
+                <button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="gestionnaires" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i></button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="table-toolbar">
+                <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-stat-gestionnaires" placeholder="Rechercher un gestionnaire…" /></div>
+                <span class="search-result-count" id="search-stat-gestionnaires-count"></span>
+              </div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-stat-gestionnaires">
+                    <tr>
+                      <th data-sort-key="rang" class="cell-num">Rang <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="gestionnaire">Gestionnaire <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="dossiers" class="cell-num">Nombre de dossiers gérés <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-stat-gestionnaires"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-stat-gestionnaires"></div>
+              <div class="chart-box--auto" id="chartwrap-stat-gestionnaires"><canvas id="chart-stat-gestionnaires"></canvas></div>
+            </div>
+          </div>
+
+          <!-- ═══ 6. Taux d'utilisation et rotation des chauffeurs ═══ -->
+          <div class="panel panel--clickable" data-stat-block="util_chauffeurs">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Taux d'utilisation et rotation des chauffeurs</div>
+                <div class="panel__subtitle">Nombre de voyages et % d'utilisation sur la période</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh btn-export-csv" id="btn-csv-stat-util-chauffeurs"><i class="bi bi-filetype-csv"></i> Exporter en CSV</button>
+                <button type="button" class="btn-refresh btn-export-pdf" id="btn-pdf-stat-util-chauffeurs"><i class="bi bi-file-earmark-pdf"></i> Exporter en PDF</button>
+                <button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="util_chauffeurs" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i></button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="table-toolbar">
+                <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-stat-util-chauffeurs" placeholder="Rechercher un chauffeur…" /></div>
+                <span class="search-result-count" id="search-stat-util-chauffeurs-count"></span>
+              </div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-stat-util-chauffeurs">
+                    <tr>
+                      <th data-sort-key="rang" class="cell-num">Rang <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="chauffeur">Chauffeur <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="matricule">Matricule <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="voyages" class="cell-num">Nombre de voyages <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="pct" class="cell-num">% d'utilisation <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-stat-util-chauffeurs"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-stat-util-chauffeurs"></div>
+              <div class="chart-box--auto" id="chartwrap-stat-util-chauffeurs"><canvas id="chart-stat-util-chauffeurs"></canvas></div>
+              <div class="stat-subgrid">
+                <div class="stat-subblock">
+                  <div class="stat-subblock__title">10 chauffeurs les plus utilisés</div>
+                  <ul class="stat-subblock__list" id="list-stat-chauffeurs-top10"></ul>
+                </div>
+                <div class="stat-subblock">
+                  <div class="stat-subblock__title">10 chauffeurs les moins utilisés</div>
+                  <ul class="stat-subblock__list" id="list-stat-chauffeurs-bottom10"></ul>
+                </div>
+                <div class="stat-subblock">
+                  <div class="stat-subblock__title">Chauffeurs sans voyage sur la période</div>
+                  <ul class="stat-subblock__list" id="list-stat-chauffeurs-jamais"></ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══ 7. Taux d'utilisation et rotation des véhicules ═══ -->
+          <div class="panel panel--clickable" data-stat-block="util_vehicules">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Taux d'utilisation et rotation des véhicules</div>
+                <div class="panel__subtitle">Nombre de voyages et % d'utilisation sur la période</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh btn-export-csv" id="btn-csv-stat-util-vehicules"><i class="bi bi-filetype-csv"></i> Exporter en CSV</button>
+                <button type="button" class="btn-refresh btn-export-pdf" id="btn-pdf-stat-util-vehicules"><i class="bi bi-file-earmark-pdf"></i> Exporter en PDF</button>
+                <button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="util_vehicules" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i></button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="table-toolbar">
+                <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-stat-util-vehicules" placeholder="Rechercher un véhicule…" /></div>
+                <span class="search-result-count" id="search-stat-util-vehicules-count"></span>
+              </div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-stat-util-vehicules">
+                    <tr>
+                      <th data-sort-key="rang" class="cell-num">Rang <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="vehicule">Véhicule <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="identifiant">Identifiant <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="immatriculation">Immatriculation <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="voyages" class="cell-num">Nombre de voyages <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                      <th data-sort-key="pct" class="cell-num">% d'utilisation <i class="bi bi-arrow-down-up stat-th-icon"></i></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-stat-util-vehicules"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-stat-util-vehicules"></div>
+              <div class="chart-box--auto" id="chartwrap-stat-util-vehicules"><canvas id="chart-stat-util-vehicules"></canvas></div>
+              <div class="stat-subgrid">
+                <div class="stat-subblock">
+                  <div class="stat-subblock__title">10 véhicules les plus utilisés</div>
+                  <ul class="stat-subblock__list" id="list-stat-vehicules-top10"></ul>
+                </div>
+                <div class="stat-subblock">
+                  <div class="stat-subblock__title">10 véhicules les moins utilisés</div>
+                  <ul class="stat-subblock__list" id="list-stat-vehicules-bottom10"></ul>
+                </div>
+                <div class="stat-subblock">
+                  <div class="stat-subblock__title">Véhicules sans voyage sur la période</div>
+                  <ul class="stat-subblock__list" id="list-stat-vehicules-jamais"></ul>
+                </div>
+              </div>
+            </div>
+          </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET 3 — RAPPORTS ════ -->
+        <section class="tab-panel" id="tab-rapports" hidden>
+          <div class="page-header">
+            <div>
+              <h1>Rapports</h1>
+              <p class="page-header__sub">Exports et explorateur transverse</p>
+            </div>
+            <div class="d-flex gap-2">
+              <button type="button" class="btn-refresh" id="btn-explorer-csv">
+                <i class="bi bi-filetype-csv"></i> Exporter en CSV
+              </button>
+              <button type="button" class="btn-refresh" id="btn-explorer-pdf">
+                <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+              </button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Explorateur de données</div>
+                <div class="panel__subtitle">Toutes applications</div>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="table-toolbar">
+                <div class="list-search">
+                  <i class="bi bi-search"></i>
+                  <input type="search" id="search-explorer" placeholder="Rechercher…" />
+                </div>
+                <select class="form-select" id="explorer-app">
+                  <option value="toutes">Toutes apps</option>
+                  <option value="facturation">Facturation</option>
+                  <option value="guerite">Guérite</option>
+                  <option value="caisse">Caisse</option>
+                  <option value="voyage">Voyage</option>
+                  <option value="commande">Commande</option>
+                  <option value="administration">Administration</option>
+                  <option value="carburation">Carburation</option>
+                  <option value="exploitation">Exploitation</option>
+                </select>
+                <label class="form-check-toggle">
+                  <input type="checkbox" id="explorer-hide-done" />
+                  Masquer les dossiers terminés
+                </label>
+                <span class="search-result-count" id="search-explorer-count"></span>
+              </div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-explorer">
+                    <tr>
+                      <th>Application</th>
+                      <th>Référence</th>
+                      <th>Montant</th>
+                      <th>Statut</th>
+                      <th>Date</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-explorer"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-explorer"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET EXPLOITATION ════ -->
+        <section class="tab-panel" id="tab-exploitation" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon exploitation"><i class="bi bi-truck"></i></div>
+              <div>
+                <h1>Exploitation</h1>
+                <p class="page-header__sub">Ressources mobilisées et disponibles en temps réel</p>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+
+          <div class="kpi-grid kpi-grid--3" id="kpi-exploitation"></div>
+
+          <!-- Véhicules en mission -->
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Véhicules en mission</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-exploit-vehicules-mission-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-exploit-vehicules-mission-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-exploit-vehicules-mission" placeholder="Rechercher un véhicule…" /></div>
+              <div class="search-result-count" id="search-exploit-vehicules-mission-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Immatriculation</th>
+                      <th>Catégorie</th>
+                      <th>N° voyage</th>
+                      <th>Chauffeur</th>
+                      <th>Assistant</th>
+                      <th>Client</th>
+                      <th>Départ</th>
+                      <th>Retour prévu</th>
+                      <th>Statut</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-exploit-vehicules-mission"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-exploit-vehicules-mission"></div>
+            </div>
+          </div>
+
+          <!-- Chauffeurs en mission -->
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Chauffeurs en mission</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-exploit-chauffeurs-mission-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-exploit-chauffeurs-mission-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-exploit-chauffeurs-mission" placeholder="Rechercher un chauffeur…" /></div>
+              <div class="search-result-count" id="search-exploit-chauffeurs-mission-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Nom</th>
+                      <th>Fonction</th>
+                      <th>Véhicule</th>
+                      <th>N° voyage</th>
+                      <th>Client</th>
+                      <th>Départ</th>
+                      <th>Retour prévu</th>
+                      <th>Statut</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-exploit-chauffeurs-mission"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-exploit-chauffeurs-mission"></div>
+            </div>
+          </div>
+
+          <!-- Assistants en mission -->
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Assistants en mission</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-exploit-assistants-mission-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-exploit-assistants-mission-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-exploit-assistants-mission" placeholder="Rechercher un assistant…" /></div>
+              <div class="search-result-count" id="search-exploit-assistants-mission-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Nom</th>
+                      <th>Véhicule</th>
+                      <th>N° voyage</th>
+                      <th>Client</th>
+                      <th>Départ</th>
+                      <th>Retour prévu</th>
+                      <th>Statut</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-exploit-assistants-mission"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-exploit-assistants-mission"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET FACTURATION ════ -->
+        <section class="tab-panel" id="tab-facturation" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon facturation"><i class="bi bi-receipt"></i></div>
+              <div>
+                <h1>Facturation</h1>
+                <p class="page-header__sub">Suivi des factures émises et encaissements</p>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+          <div class="kpi-grid" id="kpi-facturation"></div>
+          <div class="panel">
+            <div class="panel__header"><div><div class="panel__title">Montant facturé - Évolution</div><div class="panel__subtitle">Histogramme, une barre par jour (piloté par le filtre de dates)</div></div></div>
+            <div class="panel__body"><div class="chart-box"><canvas id="chart-facturation"></canvas></div></div>
+          </div>
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Liste des factures</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-facturation-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh btn-export-pdf" data-pdf-custom="facturation">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-facturation" placeholder="Rechercher une facture…" /></div>
+              <div class="search-result-count" id="search-facturation-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-facturation"><tr></tr></thead>
+                  <tbody id="tbody-facturation"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-facturation"></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Voyages à facturer</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-voyages-a-facturer-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-voyages-a-facturer-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-voyages-a-facturer" placeholder="Rechercher un voyage…" /></div>
+              <div class="search-result-count" id="search-voyages-a-facturer-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-voyages-a-facturer"><tr></tr></thead>
+                  <tbody id="tbody-voyages-a-facturer"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-voyages-a-facturer"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET GUÉRITE ════ -->
+        <section class="tab-panel" id="tab-guerite" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon guerite"><i class="bi bi-door-open"></i></div>
+              <div>
+                <h1>Guérite</h1>
+                <p class="page-header__sub">Entrées et sorties de véhicules</p>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+          <div class="kpi-grid" id="kpi-guerite"></div>
+          <div class="panel">
+            <div class="panel__header"><div><div class="panel__title">Mouvements par jour</div><div class="panel__subtitle">Période sélectionnée</div></div></div>
+            <div class="panel__body"><div class="chart-box"><canvas id="chart-guerite"></canvas></div></div>
+          </div>
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Registre des mouvements</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-guerite-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-guerite-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-guerite" placeholder="Rechercher un véhicule…" /></div>
+              <div class="search-result-count" id="search-guerite-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-guerite"><tr></tr></thead>
+                  <tbody id="tbody-guerite"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-guerite"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET CAISSE ════ -->
+        <section class="tab-panel" id="tab-caisse" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon caisse"><i class="bi bi-safe"></i></div>
+              <div>
+                <h1>Caisse</h1>
+                <p class="page-header__sub">Encaissements, décaissements et opérations</p>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+          <div class="kpi-grid" id="kpi-caisse"></div>
+          <div class="panel">
+            <div class="panel__header"><div><div class="panel__title">Encaissements vs décaissements</div><div class="panel__subtitle">Millions FCFA</div></div></div>
+            <div class="panel__body"><div class="chart-box"><canvas id="chart-caisse"></canvas></div></div>
+          </div>
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Opérations de caisse</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-caisse-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-caisse-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-caisse" placeholder="Rechercher une opération…" /></div>
+              <div class="search-result-count" id="search-caisse-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-caisse"><tr></tr></thead>
+                  <tbody id="tbody-caisse"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-caisse"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET VOYAGE ════ -->
+        <section class="tab-panel" id="tab-voyage" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon voyage"><i class="bi bi-signpost-2"></i></div>
+              <div>
+                <h1>Voyage</h1>
+                <p class="page-header__sub">Suivi des missions et ressources mobilisées</p>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+          <div class="kpi-grid" id="kpi-voyage"></div>
+          <div class="kpi-grid" id="kpi-voyage-charges"></div>
+          <div class="panel">
+            <div class="panel__header"><div><div class="panel__title">Répartition par statut</div></div></div>
+            <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-voyage-app"></canvas></div></div>
+          </div>
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Liste des voyages</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-voyage-csv"><i class="bi bi-filetype-csv"></i> Exporter en CSV</button>
+                <button type="button" class="btn-refresh" id="btn-voyage-pdf"><i class="bi bi-file-earmark-pdf"></i> Exporter en PDF</button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-voyage" placeholder="Rechercher un voyage…" /></div>
+              <div class="search-result-count" id="search-voyage-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-voyage"><tr></tr></thead>
+                  <tbody id="tbody-voyage"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-voyage"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET COMMANDE ════ -->
+        <section class="tab-panel" id="tab-commande" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon commande"><i class="bi bi-bag-check"></i></div>
+              <div>
+                <h1>Commande</h1>
+                <p class="page-header__sub">Carnet de commandes clients</p>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+          <div class="kpi-grid" id="kpi-commande"></div>
+          <div class="panel">
+            <div class="panel__header"><div><div class="panel__title">Montant par jour</div></div></div>
+            <div class="panel__body"><div class="chart-box"><canvas id="chart-commande"></canvas></div></div>
+          </div>
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Liste des commandes</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-commande-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-commande-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-commande" placeholder="Rechercher une commande…" /></div>
+              <div class="search-result-count" id="search-commande-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-commande"><tr></tr></thead>
+                  <tbody id="tbody-commande"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-commande"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET ADMINISTRATION ════ -->
+        <section class="tab-panel" id="tab-administration" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon admin"><i class="bi bi-building"></i></div>
+              <div>
+                <h1>Administration</h1>
+                <p class="page-header__sub">Ressources humaines et parc de véhicules</p>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+          <div class="kpi-grid" id="kpi-admin"></div>
+
+          <div class="row g-3">
+            <div class="col-lg-4">
+              <div class="panel">
+                <div class="panel__header"><div class="panel__title">Répartition par fonction</div></div>
+                <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-admin-fonctions"></canvas></div></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="panel">
+                <div class="panel__header"><div class="panel__title">Pyramide des âges</div></div>
+                <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-admin-ages"></canvas></div></div>
+              </div>
+            </div>
+            <div class="col-lg-4">
+              <div class="panel">
+                <div class="panel__header"><div class="panel__title">Ancienneté</div></div>
+                <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-admin-anciennete"></canvas></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">Employés</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-employes-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-employes-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-employes" placeholder="Rechercher un employé…" /></div>
+              <div class="search-result-count" id="search-employes-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead><tr><th>Matricule</th><th>Nom</th><th>Prénom</th><th>Fonction</th><th>Téléphone</th><th>Lieu</th></tr></thead>
+                  <tbody id="tbody-employes"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-employes"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Parc de véhicules</div>
+                <div class="panel__subtitle">État du parc roulant</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-vehicules-parc-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-vehicules-parc-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-vehicules-parc" placeholder="Rechercher un véhicule…" /></div>
+              <div class="search-result-count" id="search-vehicules-parc-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead><tr><th>Immatriculation</th><th>Catégorie</th><th>Identifiant</th><th>Châssis</th><th>Marque</th><th>Modèle</th><th>Statut</th></tr></thead>
+                  <tbody id="tbody-vehicules-parc"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-vehicules-parc"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ════ ONGLET CARBURATION ════ -->
+        <section class="tab-panel" id="tab-carburation" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon carburation"><i class="bi bi-fuel-pump"></i></div>
+              <div>
+                <h1>Carburation</h1>
+                <p class="page-header__sub">Ravitaillements et consommation flotte</p>
+              </div>
+            </div>
+            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
+          </div>
+          <div class="carbu-prix-row">
+            <label for="carbu-prix-litre">Prix du litre (FCFA)</label>
+            <input type="number" id="carbu-prix-litre" min="0" step="1" placeholder="Ex : 750" />
+            <span class="carbu-prix-hint">Utilisé pour calculer le KPI « Coût estimé » (Volume total × Prix du litre)</span>
+          </div>
+          <div class="kpi-grid" id="kpi-carburation"></div>
+
+          <div class="panel">
+            <div class="panel__header"><div><div class="panel__title">Stock cuves</div><div class="panel__subtitle">Dernier relevé enregistré </div></div></div>
+            <div class="panel__body"><div class="kpi-grid kpi-grid--3" id="kpi-carburation-cuves"></div></div>
+          </div>
+
+
+          <!-- <div class="row g-3">
+            <div class="col-lg-6">
+              <div class="panel">
+                <div class="panel__header"><div><div class="panel__title">Top véhicules consommateurs</div></div></div>
+                <div class="panel__body">
+                  <div class="chart-box chart-box--sm"><canvas id="chart-carbu-top"></canvas></div>
+                  <div class="chart-note" id="carbu-note"></div>
+                </div>
+              </div>
+            </div>
+            <div class="col-lg-6">
+              <div class="panel">
+                <div class="panel__header"><div><div class="panel__title">Évolution</div><div class="panel__subtitle">Litres consommés · 14 jours</div></div></div>
+                <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-carbu-evo"></canvas></div></div>
+              </div>
+            </div>
+          </div> -->
+
+          <div class="panel">
+            <div class="panel__header">
+              <div class="panel__title">CARBURATION</div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-carburation-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-carburation-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-carburation" placeholder="Rechercher…" /></div>
+              <div class="search-result-count" id="search-carburation-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-carburation"><tr></tr></thead>
+                  <tbody id="tbody-carburation"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-carburation"></div>
+            </div>
+          </div>
+
+          <!-- ════ RAPPORT DE CARBURATION ════ -->
+          <div class="panel" id="panel-rapport-carburation">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">RAPPORT DE CARBURATION</div>
+                <div class="panel__subtitle">Suivi des consommations et des stocks</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-rapport-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-rapport-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-rapport" placeholder="Rechercher…" /></div>
+              <div class="search-result-count" id="search-rapport-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-rapport"><tr></tr></thead>
+                  <tbody id="tbody-rapport"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-rapport"></div>
+            </div>
+          </div>
+
+          <!-- ════ RAVITAILLEMENTS ════ -->
+          <div class="panel" id="panel-ravitaillements">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">RAVITAILLEMENTS</div>
+                <div class="panel__subtitle">Suivi des quantités réceptionnées par cuve</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-ravitaillements-csv">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh" id="btn-ravitaillements-pdf">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-ravitaillements" placeholder="Rechercher…" /></div>
+              <div class="search-result-count" id="search-ravitaillements-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead id="thead-ravitaillements"><tr></tr></thead>
+                  <tbody id="tbody-ravitaillements"></tbody>
+                </table>
+              </div>
+              <div class="stat-pagination" id="pagination-ravitaillements"></div>
+            </div>
+          </div>
+
+        </section>
+
+        <section class="tab-panel" id="tab-about" hidden>
+          <div id="about-content"></div>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        <span>JTrucks Monitor by Jway</span>
+        <span>Chargement…</span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ════ MODALES ════ -->
+  <div class="modal fade" id="modal-pdf-fields" tabindex="-1" aria-labelledby="modal-pdf-fields-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="modal-pdf-fields-title">Choisir les champs à exporter (3 à 8)</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+        </div>
+        <div class="modal-body">
+          <p class="pdf-fields-hint">Sélectionnez de 3 à 8 champs : ils apparaîtront dans le PDF, dans l'ordre choisi ci-dessous. À partir de 6 champs, le PDF passe en paysage.</p>
+          <div id="pdf-fields-available" class="pdf-fields-list"></div>
+          <hr />
+          <div class="pdf-fields-selected-label">Champs sélectionnés (ordre d'export) :</div>
+          <ul id="pdf-fields-selected" class="pdf-fields-selected"></ul>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
+          <button type="button" class="btn btn-primary" id="btn-pdf-fields-confirm">Générer le PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export PDF Facturation — dédié, reconstruit entièrement à partir des
+       données JavaScript (jamais du DOM), avec ses deux sections propres
+       (colonnes de la facture / colonnes des lignes de facture). Modale
+       totalement distincte de #modal-pdf-fields afin de ne modifier aucun
+       autre export PDF de l'application. -->
+  <div class="modal fade" id="modal-pdf-fields-facturation" tabindex="-1" aria-labelledby="modal-pdf-fields-facturation-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="modal-pdf-fields-facturation-title">Export PDF — Facturation</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+        </div>
+        <div class="modal-body">
+          <div class="pdf-fields-selected-label">1. Informations de la facture (3 à 8 champs)</div>
+          <p class="pdf-fields-hint">Sélectionnez de 3 à 8 champs : ils apparaîtront comme informations principales de chaque facture, dans l'ordre choisi ci-dessous.</p>
+          <div id="pdf-facture-fields-available" class="pdf-fields-list"></div>
+          <ul id="pdf-facture-fields-selected" class="pdf-fields-selected"></ul>
+
+          <hr />
+
+          <div class="pdf-fields-selected-label">2. Lignes de facture (FactureLignes)</div>
+          <p class="pdf-fields-hint">Choisissez les colonnes du tableau des lignes de facture (au moins 1), dans l'ordre choisi ci-dessous.</p>
+          <div id="pdf-lignes-fields-available" class="pdf-fields-list"></div>
+          <ul id="pdf-lignes-fields-selected" class="pdf-fields-selected"></ul>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
+          <button type="button" class="btn btn-primary" id="btn-pdf-facturation-confirm">Générer le PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="modal-kpi-drilldown" tabindex="-1" aria-labelledby="modal-kpi-drilldown-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title" id="modal-kpi-drilldown-title">Détail KPI</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button></div>
+        <div class="modal-body" id="modal-kpi-drilldown-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="modal-stat-detail" tabindex="-1" aria-labelledby="stat-detail-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title" id="stat-detail-title">Détail statistique</h5>
+            <div class="modal-subtitle" id="stat-detail-subtitle" hidden></div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+        </div>
+        <div class="modal-body">
+          <div id="stat-detail-body"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" id="btn-stat-detail-module" hidden><i class="bi bi-box-arrow-up-right"></i> <span id="btn-stat-detail-module-label"></span></button>
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fermer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="modal-exploit" tabindex="-1" aria-labelledby="modal-exploit-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="modal-exploit-title">Détail exploitation</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+        </div>
+        <div class="modal-body">
+          <div class="chart-box chart-box--sm mb-3"><canvas id="chart-modal-exploit"></canvas></div>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Ressource</th><th>Disponibles</th><th>Total</th><th>Taux</th></tr></thead>
+              <tbody id="tbody-modal-exploit"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fermer</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="notif-panel" class="notif-panel" hidden>
+    <div class="notif-panel__header">
+      <span><i class="bi bi-bell-fill"></i> Incidents du jour</span>
+      <button type="button" onclick="closeNotifPanel()"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="notif-panel__body" id="notif-panel-body"></div>
+    <div class="notif-panel__footer">
+      <a href="#" onclick="switchTab('dashboard'); closeNotifPanel(); return false;">
+        Voir tous les incidents →
+      </a>
+    </div>
+  </div>
+
+  <div id="settings-panel" class="settings-panel" hidden>
+    <div class="settings-panel__user">
+      <div class="sidebar__avatar" id="menu-fullname-initials"></div>
+      <div class="settings-panel__user-meta">
+        <div class="settings-panel__fullname" id="menu-fullname"></div>
+        <div class="settings-panel__username" id="menu-username"></div>
+      </div>
+    </div>
+    <div class="settings-panel__divider"></div>
+    <button class="settings-panel__btn" id="btn-dark-mode" onclick="toggleDarkMode()">
+      <i class="bi bi-moon-stars-fill" id="dark-mode-icon"></i>
+      <span id="dark-mode-label">Mode sombre</span>
+    </button>
+    <button class="settings-panel__btn settings-panel__btn--danger" id="btn-logout">
+      <i class="bi bi-box-arrow-right"></i>
+      Se déconnecter
+    </button>
+  </div>
+
+  <!-- Vendors -->
+  
+  
+  
+  
+  
+
+  <!-- App JS (ordre important) — ?v= pour forcer le rechargement après mise à jour -->

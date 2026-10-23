@@ -1,0 +1,708 @@
+/**
+ * JTrucks Monitor — Client FormSolution
+ *
+ * SEUL module qui connaît les noms de vues et les paramètres de requête.
+ *
+ * CORRECTIF session — ce module ne pose plus JAMAIS de header
+ * Authorization sur les requêtes de données : le login Basic Auth est
+ * fait une seule fois par assets/js/api/session.js (doLogin), et toutes
+ * les requêtes de vues réutilisent ici le cookie de session posé à ce
+ * moment-là via fetchWithCookies()/credentials:"include". C'est ce qui
+ * évite de recréer une session FormSolution à chaque appel.
+ *
+ * L'URL de base (FORMSOLUTION_API_BASE) est définie une seule fois dans
+ * session.js — toujours un chemin relatif ("/api"), jamais codé en dur
+ * sur localhost, qu'on soit en dev ou en prod (le proxy server/proxy.js
+ * sert le front et l'API sur la même origine dans les deux cas).
+ */
+
+// Vues FormSolution "par module" (commande, voyage…). Leurs champs métier
+// sont imbriqués sous row.<module> : ils sont remis à plat au chargement
+// par normalizeRow() (voir VIEW_FIELD_MAPS plus bas), le reste du code lit
+// donc toujours les anciens noms de champs des vues jtrucks_*.
+const VIEWS = {
+  commandes: "commande",
+  // Facturation : reste sur l'ancienne vue tant que la vue "facturation"
+  // n'expose ni les lignes (facturelignes) ni le statut de paiement.
+  factures: "jtrucks_factures_periode",
+  guerite: "guerite",
+  // CORRECTIF v10 : ne plus utiliser jtrucks_voyages_jour / jtrucks_voyages_semaine
+  // (chevauchement jour ⊂ semaine → double comptage). Une seule vue paramétrable.
+  voyages_periode: "voyage",
+  administration: "administration",
+  caisse: "caisse",
+  carburation: "carburation",
+  // Exception Exploitation (camions/chauffeurs/assistants disponibles) :
+  // jamais filtrée par la période — même vue que voyages_periode, mais
+  // chargée sans filtre de date pour refléter l'état actuel du système.
+  voyages_temps_reel: "voyage",
+  // "Voyages à facturer" (apps.js) : toutes les factures, sans filtre de
+  // date, pour exclure les voyages déjà facturés hors période.
+  factures_global: "jtrucks_factures_periode",
+  // Modification 2 : l'ancienne vue voyages_30j (fenêtre fixe indépendante
+  // du filtre global) a été retirée — les tops chauffeurs/véhicules
+  // utilisent désormais voyages_periode déjà filtré par la période active.
+
+  // KPI "Quantité restante dans les cuves" : exception au même titre que
+  // administration / voyages_temps_reel. Ce KPI représente un STOCK
+  // (état courant), pas une donnée d'activité sur une période — il doit
+  // donc toujours refléter le dernier dossier Carburation enregistré dans
+  // FormSolution, quel que soit le filtre de dates choisi sur le tableau
+  // de bord (7j / 30j / personnalisé / Aujourd'hui…). Même vue que
+  // "carburation", mais chargée sans filtre de date.
+  carburation_stock: "carburation"
+};
+
+const MODULE_LABELS = {
+  commandes: "Commande",
+  factures: "Facturation",
+  guerite: "Guérite",
+  voyages_periode: "Voyage",
+  administration: "Administration",
+  caisse: "Caisse",
+  carburation: "Carburation",
+  voyages_temps_reel: "Voyage",
+  factures_global: "Facturation",
+  carburation_stock: "Carburation",
+  commandes_extended: "Commande"
+};
+
+/**
+ * Remise à plat des nouvelles vues : { ancien champ: chemin dans la
+ * nouvelle ligne, liste de chemins (le premier renseigné l'emporte) ou
+ * fonction(ligne) → valeur }. L'ordre des clés reproduit celui des anciennes vues
+ * jtrucks_* car les tableaux dynamiques ordonnent leurs colonnes par ordre
+ * d'apparition des clés (collectDynamicColumns, tables.js). `fileName` est
+ * l'ancien `reference`. Les vues absentes d'ici (administration, factures)
+ * sont gardées telles quelles.
+ */
+const VIEW_FIELD_MAPS = {
+  commande: {
+    reference: "fileName",
+    numero_commande: "commande.numero",
+    date_commande: "commande.date",
+    description_commande: "commande.description",
+    client_code: "commande.Client.code",
+    client_nom: "commande.Client.nom",
+    client_compte: "commande.Client.compte",
+    marchandise: "commande.Marchandise.nom",
+    poids: "commande.Marchandise.poids",
+    valeur: "commande.Marchandise.valeur",
+    conditionnement: "commande.Marchandise.conditionnement",
+    type_voyage: "commande.type_voyage",
+    nombre_voyage: "commande.nombre_voyage",
+    lieu_chargement: "commande.lieu_chargement",
+    date_livraison: "commande.date_livraison",
+    lieu_livraison: "commande.lieu_livraison",
+    unite_facturation: "commande.unite_facturation",
+    quantite: "commande.quantite",
+    montant_unitaire: "commande.prix_unitaire",
+    montant: "commande.montant",
+    commercial: "commande.Commercial.nom",
+    commercial_observations: "commande.Commercial.observations_generales",
+    statut: "commande.statut",
+    workflowStatus: "workflowStatus",
+    lastUpdate: "lastUpdate",
+    application: "application",
+    gestionnaire: "commande.Gestionnaire.nom"
+  },
+  voyage: {
+    reference: "fileName",
+    statut: "voyage.statut",
+    // numero_commande : absent de la vue voyage, introuvable ailleurs.
+    numero_voyage: "fileName",
+    type_voyage: "voyage.type",
+    espace: "voyage.espace",
+    phase: "voyage.phase",
+    // Client : plus de champ dédié, cf. getVoyageClient().
+    code_client: (row) => getVoyageClient(row).code,
+    nom_client: (row) => getVoyageClient(row).nom,
+    marchandise: "voyage.Marchandise.nom",
+    poids: "voyage.Marchandise.poids",
+    valeur: "voyage.Marchandise.valeur",
+    date_chargement: "voyage.date_chargement",
+    lieu_chargement: "voyage.lieu_chargement",
+    lieu_depart: "voyage.lieu_depart",
+    lieu_livraison: "voyage.lieu_livraison",
+    lieu_retour: "voyage.lieu_retour",
+    date_depart: "voyage.date_depart",
+    date_depart_effectif: "voyage.date_depart_effectif",
+    date_livraison: "voyage.date_livraison",
+    date_retour: "voyage.date_retour",
+    nombre_tours: "voyage.nombre_tours",
+    vehicule_identifiant: "voyage.Vehicule.identifiant",
+    vehicule_immatriculation: "voyage.Vehicule.immatriculation",
+    unite_facturation: "voyage.unite_facturation",
+    quantite: "voyage.quantite",
+    prix_unitaire: "voyage.prix_unitaire",
+    montant_voyage: "voyage.montant",
+    chauffeur_matricule: "voyage.Chauffeur.matricule",
+    chauffeur_nom: "voyage.Chauffeur.nom",
+    chauffeur_frais_mission: "voyage.Chauffeur.montant_frais_mission",
+    observations_logisticien: "voyage.Gestionnaire.observations",
+    logisticien: "voyage.Gestionnaire.nom",
+    briefings: "voyage.briefings",
+    qhsse_nom: "voyage.Briefer.nom",
+    decision_respologique: "voyage.Validateur1.decision",
+    respologique_nom: "voyage.Validateur1.nom",
+    observations_respologique: "voyage.Validateur1.observations",
+    decision_validateur: "voyage.Validateur2.decision",
+    validateur_nom: "voyage.Validateur2.nom",
+    observations_validateur: "voyage.Validateur2.observations",
+    workflowStatus: "workflowStatus",
+    lastUpdate: "lastUpdate",
+    application: "application",
+    // voyage.Evenements (tableau) — et non voyage.evenements, qui est une chaîne.
+    evenements: "voyage.Evenements",
+    reference_colis: "voyage.Marchandise.references_colis",
+    heure_depart_effectif: "voyage.heure_depart_effectif",
+    precision_chargement: "voyage.lieu_chargement_precision",
+    precision_depart: "voyage.lieu_depart_precision",
+    precision_livraison: "voyage.lieu_livraison_precision",
+    precision_retour: "voyage.lieu_retour_precision",
+    remorque_identifiant: "voyage.Vehicule.identifiant_remorque",
+    remorque_immatriculation: "voyage.Vehicule.immatriculation_remorque",
+    assistant_matricule: "voyage.AssistantChauffeur.matricule",
+    assistant_nom: "voyage.AssistantChauffeur.nom",
+    date_retour_effectif: "voyage.date_retour_effectif"
+  },
+  caisse: {
+    reference: "fileName",
+    type: "caisse.Operation.type",
+    source: "caisse.Operation.source",
+    reference_source: "caisse.Operation.reference_source",
+    demandeur_nom: "caisse.Operation.Demandeur.nom",
+    emetteur_nom: "caisse.Operation.Emetteur.nom",
+    infos_motifs: "caisse.Operation.Motifs",
+    montant: "caisse.Operation.montant",
+    moyen_paiement: "caisse.Operation.moyen_paiement",
+    statut: "caisse.statut",
+    workflowStatus: "workflowStatus",
+    lastUpdate: "lastUpdate",
+    application: "application",
+    beneficiaire_nom: "caisse.Operation.Beneficiaire.nom"
+  },
+  // Deux versions du formulaire coexistent : l'ancienne (Contexte /
+  // Vehicule / Chauffeur / Decision, jusqu'au 24/09/2026) et la nouvelle
+  // (tout sous Autorisation, depuis le 08/09/2026). Premier chemin renseigné.
+  guerite: {
+    reference: "fileName",
+    motif: ["guerite.Contexte.motif", "guerite.Autorisation.motif"],
+    date_sortie: "guerite.Sortie.date",
+    heure_sortie: "guerite.Sortie.heure",
+    immatriculation_tracteur: [
+      "guerite.Vehicule.immatriculation_vehicule",
+      "guerite.Autorisation.immatriculation_tracteur"
+    ],
+    immatriculation_remorque: [
+      "guerite.Vehicule.immatriculation_remorque",
+      "guerite.Autorisation.immatriculation_remorque"
+    ],
+    numero_portiere: ["guerite.Vehicule.numero_portiere", "guerite.Autorisation.numero_portiere"],
+    chauffeur_matricule: ["guerite.Chauffeur.matricule", "guerite.Autorisation.matricule_chauffeur"],
+    chauffeur_nom: ["guerite.Chauffeur.nom_chauffeur", "guerite.Autorisation.nom_chauffeur"],
+    client: ["guerite.Contexte.client", "guerite.Autorisation.client"],
+    lieu_chargement: ["guerite.Contexte.lieu_chargement", "guerite.Autorisation.lieu_chargement"],
+    lieu_livraison: ["guerite.Contexte.lieu_livraison", "guerite.Autorisation.lieu_livraison"],
+    marchandise: ["guerite.Contexte.marchandise", "guerite.Autorisation.marchandise"],
+    decision_sortie: ["guerite.Decision.decision_sortie", "guerite.Sortie.decision"],
+    logisticien: ["guerite.Contexte.commanditaire", "guerite.Autorisation.demandeur"],
+    workflowStatus: "workflowStatus",
+    lastUpdate: "lastUpdate",
+    application: "application",
+    statut: "guerite.statut",
+    Materiel: "guerite.Materiel",
+    heure_entree: "guerite.Entree.heure",
+    date_entree: "guerite.Entree.date"
+  },
+  // L'objet `carburation` est inchangé ; seuls les champs racine disparus
+  // sont recréés. Les anciens cuves[] / pompes[] racine n'existent plus :
+  // computeStockCuves() (metrics.js) lit alors carburation.Cuve20m3/30m3.
+  carburation: {
+    application: "application",
+    workflowStatus: "workflowStatus",
+    lastUpdate: "lastUpdate",
+    name: "fileName",
+    carburation: "carburation",
+    Immatriculation: "carburation.Demande.vehicule"
+  }
+};
+
+function getPath(obj, path) {
+  return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+
+/**
+ * Les nouvelles vues renvoient aussi des dossiers jamais remplis (objet
+ * row.<vue> absent ou vide, ou demande de carburation réduite à un motif)
+ * que les anciennes vues excluaient. Un dossier réel a un statut métier —
+ * sauf les réceptions de carburant (carburation.Reception), sans statut.
+ */
+function isFilledRow(viewName, row) {
+  const business = row[viewName];
+  if (!business) return false;
+  if (business.statut !== undefined) return true;
+  return viewName === "carburation" && business.Reception !== undefined;
+}
+
+/**
+ * Ligne d'une nouvelle vue → ligne au format de l'ancienne vue jtrucks_*,
+ * ou null pour un dossier vide (cf. isFilledRow).
+ */
+function normalizeRow(viewName, row) {
+  const map = VIEW_FIELD_MAPS[viewName];
+  if (!map || !row) return row;
+  if (!isFilledRow(viewName, row)) return null;
+  const out = { uuid: row.uuid };
+  Object.entries(map).forEach(([key, path]) => {
+    let v;
+    if (typeof path === "function") v = path(row);
+    else if (Array.isArray(path)) v = path.map((p) => getPath(row, p)).find((x) => x !== undefined);
+    else v = getPath(row, path);
+    if (v !== undefined) out[key] = v;
+  });
+  return out;
+}
+
+/**
+ * Client d'un voyage (absent de la vue voyage) : première ligne du champ
+ * voyage.resume, "Client : <nom> (<code>)". Le nom peut lui-même contenir
+ * des parenthèses ("COMMERCIAL N°1(KOUGOUM CLOTAIRE) (CC1)") : le code est
+ * le DERNIER groupe entre parenthèses.
+ */
+function parseResumeClient(resume) {
+  const m = /^Client\s*:\s*(.*\S)\s+\(([^()]+)\)\s*$/m.exec(String(resume || ""));
+  return m ? { nom: m[1], code: m[2] } : null;
+}
+
+/**
+ * Client d'un voyage brut : voyage.resume (nom + code), sinon le premier
+ * Evenements[].Actions[].client renseigné (nom seulement — identique au
+ * resume quand les deux existent). Certains dossiers n'ont ni l'un ni
+ * l'autre : client vide.
+ */
+function getVoyageClient(row) {
+  const parsed = parseResumeClient(getPath(row, "voyage.resume"));
+  if (parsed) return parsed;
+  for (const evt of getPath(row, "voyage.Evenements") || []) {
+    for (const action of (evt && evt.Actions) || []) {
+      if (action && action.client) return { nom: action.client, code: undefined };
+    }
+  }
+  return {};
+}
+
+/**
+ * Modification 4 — Exclusion des archives.
+ * Toutes les vues FormSolution renvoient aussi des dossiers archivés :
+ * on écarte systématiquement tout enregistrement dont lastUpdate est
+ * antérieur à cette date, quelle que soit la période sélectionnée.
+ */
+const ARCHIVE_CUTOFF = new Date("2025-06-25T00:00:00Z");
+
+function isArchived(row) {
+  if (!row || !row.lastUpdate) return false;
+  const d = new Date(row.lastUpdate);
+  return !isNaN(d.getTime()) && d < ARCHIVE_CUTOFF;
+}
+
+function excludeArchives(rows) {
+  return (rows || []).filter((row) => !isArchived(row));
+}
+
+/** Store global partagé (équivalent allData de dashboardv10) */
+const Store = {
+  data: {},
+  employes: [],
+  vehicules: [],
+  lastRefresh: null,
+  loading: false,
+  error: null
+};
+
+/**
+ * Point 4 — Pagination automatique des vues FormSolution.
+ * L'API ne renvoie que PAGE_SIZE enregistrements par appel (paramètres
+ * `first`/`max`) ; on boucle jusqu'à récupérer l'intégralité des résultats,
+ * en s'appuyant sur l'en-tête `X-Content-Range` (format `.../<total>`)
+ * quand il est présent, avec un filet de sécurité sur la taille de page
+ * renvoyée pour les vues qui n'exposent pas cet en-tête.
+ * FormSolution accepte max=100 depuis octobre 2026 (auparavant > 20 → HTTP 400).
+ */
+const VIEW_PAGE_SIZE = 100;
+
+/**
+ * Plafond GLOBAL de requêtes FormSolution simultanées, toutes vues et
+ * toutes pages confondues (CORRECTIF session : ne jamais ouvrir des
+ * dizaines de connexions d'un coup). Les pages d'une même vue partent en
+ * parallèle dans cette limite — auparavant elles s'enchaînaient une par
+ * une, et les 72 pages de voyages_temps_reel faisaient à elles seules
+ * ~65 s de chargement.
+ */
+const MAX_PARALLEL_REQUESTS = 6;
+let _activeRequests = 0;
+const _requestQueue = [];
+
+function acquireRequestSlot() {
+  if (_activeRequests < MAX_PARALLEL_REQUESTS) {
+    _activeRequests++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => _requestQueue.push(resolve));
+}
+
+function releaseRequestSlot() {
+  // Le créneau passe directement au suivant en file (le compteur ne
+  // redescend pas), sinon un nouvel appel pourrait le prendre entre-temps.
+  const next = _requestQueue.shift();
+  if (next) next();
+  else _activeRequests--;
+}
+
+async function fetchViewPage(viewName, filters, first) {
+  const params = new URLSearchParams(filters);
+  params.set("first", first);
+  params.set("max", VIEW_PAGE_SIZE);
+  const url = `${FORMSOLUTION_API_BASE}/rest/view/${viewName}/query?${params}`;
+  await acquireRequestSlot();
+  try {
+    // fetchWithCookies() (session.js) gère déjà le cas 401/403 : elle
+    // déconnecte proprement et redirige vers login.html, donc plus besoin
+    // de le refaire ici — jamais de header Authorization sur cet appel.
+    const resp = await fetchWithCookies(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} – ${viewName}`);
+    const data = await resp.json();
+    return { data: Array.isArray(data) ? data : [], resp };
+  } finally {
+    releaseRequestSlot();
+  }
+}
+
+async function fetchView(viewName, filters = {}) {
+  const { data: firstPage, resp } = await fetchViewPage(viewName, filters, 1);
+  if (firstPage.length < VIEW_PAGE_SIZE) return firstPage;
+
+  const match = (resp.headers.get("X-Content-Range") || "").match(/\/(\d+)$/);
+  if (match) {
+    // Total connu dès la 1re page : toutes les pages restantes en parallèle.
+    const total = parseInt(match[1], 10);
+    const firsts = [];
+    for (let first = 1 + VIEW_PAGE_SIZE; first <= total; first += VIEW_PAGE_SIZE) firsts.push(first);
+    const pages = await Promise.all(firsts.map((first) => fetchViewPage(viewName, filters, first)));
+    return firstPage.concat(...pages.map((p) => p.data));
+  }
+
+  // Sans X-Content-Range : pages enchaînées jusqu'à une page incomplète.
+  let allResults = firstPage;
+  let first = 1;
+  while (true) {
+    first += VIEW_PAGE_SIZE;
+    const { data } = await fetchViewPage(viewName, filters, first);
+    allResults = allResults.concat(data);
+    if (data.length < VIEW_PAGE_SIZE) break;
+  }
+  return allResults;
+}
+
+/**
+ * Vues globales (jamais filtrées par la période) gardées en mémoire entre
+ * deux actualisations : seuls les dossiers modifiés depuis la veille
+ * (lastUpdate d-1) sont rechargés et fusionnés par uuid. Rechargement
+ * complet au-delà de GLOBAL_VIEWS_FULL_RELOAD_MS, ce qui garantit que le
+ * delta d-1 couvre toujours l'écart depuis le dernier chargement complet.
+ * `administration` n'en fait pas partie : ses lignes n'ont pas d'uuid.
+ */
+const CACHED_GLOBAL_VIEW_KEYS = ["voyages_temps_reel", "factures_global"];
+const GLOBAL_VIEWS_FULL_RELOAD_MS = 30 * 60 * 1000;
+const _globalViewCache = {};
+
+async function fetchCachedGlobalView(key, viewName) {
+  const cached = _globalViewCache[key];
+  if (cached && Date.now() - cached.loadedAt < GLOBAL_VIEWS_FULL_RELOAD_MS) {
+    const delta = await fetchView(viewName, { lastUpdate: "d-1,*" });
+    delta.forEach((row) => cached.rowsByUuid.set(row.uuid, row));
+    return Array.from(cached.rowsByUuid.values());
+  }
+  const loadedAt = Date.now();
+  const rows = await fetchView(viewName, {});
+  _globalViewCache[key] = { rowsByUuid: new Map(rows.map((row) => [row.uuid, row])), loadedAt };
+  return rows;
+}
+
+/**
+ * KPI stock cuves : seul le dernier dossier Carburation EXÉCUTÉ compte
+ * (getDerniereCarburationExecutee, metrics.js). Fenêtres lastUpdate
+ * croissantes : le dossier exécuté le plus récemment modifié se trouve
+ * dans la plus petite fenêtre qui en contient un, inutile de charger les
+ * ~900 dossiers de l'historique.
+ */
+const CARBURATION_STOCK_WINDOWS = ["d-2,*", "d-7,*", "d-30,*", null];
+
+async function fetchCarburationStock(viewName) {
+  let rows = [];
+  for (const window of CARBURATION_STOCK_WINDOWS) {
+    rows = await fetchView(viewName, window ? { lastUpdate: window } : {});
+    const normalized = excludeArchives(rows.map((raw) => normalizeRow(viewName, raw)).filter(Boolean));
+    if (getDerniereCarburationExecutee(normalized)) break;
+  }
+  return rows;
+}
+
+/**
+ * CORRECTIF session — verrou anti-concurrence (promesse partagée) : si un
+ * refreshAll() est déjà en cours (double-clic sur "Actualiser",
+ * changement de période pendant un chargement, plusieurs onglets
+ * déclenchant un rafraîchissement en même temps…), les appels suivants
+ * réutilisent la MÊME promesse au lieu de relancer un second lot complet
+ * de requêtes vers FormSolution en parallèle du premier.
+ */
+let _refreshInFlight = null;
+let _refreshInFlightKey = null;
+// Changement de période PENDANT un chargement : réutiliser le chargement
+// en cours afficherait la période choisie avec les données de l'ancienne.
+// Un seul rechargement est alors mis en file, lancé à la fin du chargement
+// en cours avec la période active à ce moment-là.
+let _refreshQueued = null;
+
+function currentPeriodKey() {
+  return JSON.stringify([
+    PeriodState.label,
+    PeriodState.currentDays,
+    PeriodState.customFrom,
+    PeriodState.customTo
+  ]);
+}
+
+async function refreshAll() {
+  const key = currentPeriodKey();
+  if (_refreshInFlight) {
+    if (key === _refreshInFlightKey) return _refreshInFlight;
+    if (!_refreshQueued) {
+      _refreshQueued = _refreshInFlight
+        .catch(() => {})
+        .then(() => {
+          _refreshQueued = null;
+          return refreshAll();
+        });
+    }
+    return _refreshQueued;
+  }
+  _refreshInFlightKey = key;
+  _refreshInFlight = _refreshAllImpl().finally(() => {
+    _refreshInFlight = null;
+  });
+  return _refreshInFlight;
+}
+
+/**
+ * Charge toutes les vues en parallèle (requêtes plafonnées globalement,
+ * cf. MAX_PARALLEL_REQUESTS), extrait/déduplique employés & véhicules.
+ */
+async function _refreshAllImpl() {
+  Store.loading = true;
+  Store.error = null;
+
+  const startKey = currentPeriodKey();
+  const filter = getDateFilter();
+  // Modification 1 — Fenêtre 2× pour l'évolution du KPI Finance corrigé
+  // (caPrevisionnel = montant total des commandes, vue commande).
+  const periodDaysForEvo = PeriodState.currentDays === 0 ? 1 : PeriodState.currentDays;
+  const entries = [
+    ...Object.entries(VIEWS),
+    ["commandes_extended", VIEWS.commandes]
+  ];
+
+  try {
+    const results = await Promise.allSettled(
+      entries.map(([key, name]) => {
+        // Vues jamais filtrées par la période. Administration : référentiel
+        // stable. Voyages temps réel : exception Exploitation. Factures_global :
+        // exclusion des voyages déjà facturés. Carburation_stock : KPI de stock
+        // (état courant des cuves), cf. getStockCarburant().
+        if (CACHED_GLOBAL_VIEW_KEYS.includes(key)) return fetchCachedGlobalView(key, name);
+        if (key === "carburation_stock") return fetchCarburationStock(name);
+        if (key === "administration") return fetchView(name, {});
+        if (key === "commandes_extended") {
+          return fetchView(name, { lastUpdate: `d-${periodDaysForEvo * 2},*` });
+        }
+        return fetchView(name, filter);
+      })
+    );
+
+    const next = {};
+    entries.forEach(([key, name], idx) => {
+      const res = results[idx];
+      if (res.status === "fulfilled" && Array.isArray(res.value)) {
+        const tagged = res.value
+          .map((raw) => normalizeRow(name, raw))
+          .filter(Boolean)
+          .map((row) => ({
+            ...row,
+            _module: MODULE_LABELS[key] || key,
+            _source: key
+          }));
+        // Pipeline unique : filtre de période déjà appliqué côté serveur
+        // (lastUpdate, seul champ de référence) → on retire uniquement les archives.
+        next[key] = excludeArchives(tagged);
+      } else {
+        next[key] = [];
+        if (res.status === "rejected") {
+          console.warn(`Erreur ${key}:`, res.reason);
+        }
+      }
+    });
+
+    if (results[entries.length - 1].status === "rejected") {
+      next.commandes_extended = next.commandes || [];
+    }
+
+    // Périodes d'un seul jour (Aujourd'hui / Hier) : filtre client sur ce
+    // jour, le filtre serveur d-N,* allant toujours jusqu'à maintenant.
+    // Champ unique de référence : lastUpdate (plus aucune date métier utilisée ici).
+    // Comparaison en date LOCALE : lastUpdate est en UTC, une comparaison
+    // de chaînes ISO décalerait la journée d'une heure au Cameroun.
+    if (PeriodState.dayOffset !== null) {
+      const localDay = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+      const target = new Date();
+      target.setDate(target.getDate() - PeriodState.dayOffset);
+      const targetDay = localDay(target);
+      Object.keys(next).forEach((key) => {
+        if (
+          key === "administration" ||
+          key === "voyages_temps_reel" ||
+          key === "carburation_stock" ||
+          key === "factures_global" ||
+          key === "commandes_extended"
+        ) {
+          return;
+        }
+        next[key] = (next[key] || []).filter((row) => {
+          const d = new Date(row.lastUpdate || "");
+          return !isNaN(d.getTime()) && localDay(d) === targetDay;
+        });
+      });
+    }
+
+    // Période changée en cours de route : un rechargement est déjà en file
+    // (refreshAll), inutile d'afficher brièvement des données périmées.
+    if (_refreshQueued && currentPeriodKey() !== startKey) return Store;
+
+    Store.data = next;
+    extractEmployesAndVehicules();
+    Store.lastRefresh = new Date();
+    Store.loading = false;
+
+    document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
+    return Store;
+  } catch (err) {
+    Store.loading = false;
+    Store.error = err;
+    console.error(err);
+    document.dispatchEvent(
+      new CustomEvent("jtrucks:data-error", { detail: err })
+    );
+    throw err;
+  }
+}
+
+function extractEmployesAndVehicules() {
+  const adminData = Store.data.administration || [];
+  let employes = [];
+  let vehicules = [];
+
+  adminData.forEach((item) => {
+    if (Array.isArray(item.tableEmployes)) {
+      employes = employes.concat(item.tableEmployes);
+    }
+    if (Array.isArray(item.tableVehicules)) {
+      vehicules = vehicules.concat(item.tableVehicules);
+    }
+  });
+
+  // Dédupliquer employés par matricule
+  const empMap = new Map();
+  employes.forEach((e) => {
+    const key = e.matricule || e.email || JSON.stringify(e);
+    if (!empMap.has(key)) {
+      empMap.set(key, {
+        matricule: e.matricule || "",
+        civilite: e.civilite || "",
+        nom: e.nom || "",
+        prenoms: e.prenoms || "",
+        fonction: e.fonction || "",
+        nui: e.nui || "",
+        telephone: e.telephone || "",
+        lieu_service: e.lieu_service || "",
+        date_embauche: e.date_embauche || "",
+        date_naissance: e.date_naissance || "",
+        lieu_naissance: e.lieu_naissance || "",
+        cni: e.cni || "",
+        email: e.email || "",
+        user_id: e.user_id || "",
+        permis_conduire: e.permis_conduire || ""
+      });
+    }
+  });
+  Store.employes = Array.from(empMap.values());
+
+  // Dédupliquer véhicules : union-find croisé immatriculation / identifiant,
+  // afin qu'une même ressource référencée par son immat dans une fiche et par
+  // son identifiant dans une autre ne soit comptée qu'une fois. Les fiches
+  // sans aucun identifiant sont dédupliquées par empreinte JSON.
+  const norm = (s) => String(s || "").trim().toLowerCase();
+  const fingerprint = (v) => JSON.stringify(v);
+  const parent = Array.from({ length: vehicules.length }, (_, i) => i);
+  const find = (i) => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
+
+  const vehKeyIndex = new Map();
+  vehicules.forEach((v, i) => {
+    const realKeys = [norm(v.immatriculation), norm(v.identifiant)].filter(Boolean);
+    const allKeys = realKeys.length ? realKeys : [fingerprint(v)];
+    const seen = new Set();
+    for (const k of allKeys) {
+      if (vehKeyIndex.has(k)) {
+        const rep = find(vehKeyIndex.get(k));
+        if (!seen.has(rep)) {
+          union(i, rep);
+          seen.add(rep);
+        }
+      }
+    }
+    const rep = find(i);
+    for (const k of allKeys) vehKeyIndex.set(k, rep);
+  });
+
+  const mergedByRep = new Map();
+  vehicules.forEach((v, i) => {
+    const rep = find(i);
+    if (!mergedByRep.has(rep)) {
+      mergedByRep.set(rep, { ...v });
+    } else {
+      const target = mergedByRep.get(rep);
+      Object.keys(v).forEach((k) => {
+        if (
+          v[k] !== undefined && v[k] !== null && v[k] !== "" &&
+          (target[k] === undefined || target[k] === null || target[k] === "")
+        ) {
+          target[k] = v[k];
+        }
+      });
+    }
+  });
+  Store.vehicules = Array.from(mergedByRep.values());
+}
+
+function getAllVoyages() {
+  return Store.data.voyages_periode || [];
+}
