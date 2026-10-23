@@ -73,6 +73,11 @@
             <textarea id="message" name="message" rows="5" placeholder="Décrivez votre besoin..." required></textarea>
           </div>
 
+          <div class="contact-hp" aria-hidden="true" style="position:absolute;left:-9999px;height:0;overflow:hidden">
+            <label for="website">Ne pas remplir</label>
+            <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" />
+          </div>
+          <div id="contact-status" class="contact-status" role="status" aria-live="polite" hidden></div>
           <button type="submit" class="btn btn-primary btn-full">Envoyer le message</button>
         </form>
       </div>

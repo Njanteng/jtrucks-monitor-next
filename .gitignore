@@ -5,3 +5,10 @@ out
 .vercel
 next-env.d.ts
 *.tsbuildinfo
+# générés par scripts/build-legacy.mjs
+public/vendor
+public/assets/dist
+legacy/manifest.json
+# tests
+test-results
+playwright-report

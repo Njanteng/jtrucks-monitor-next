@@ -1,5 +1,5 @@
 import LegacyPage from "@/components/LegacyPage";
-import { readLegacyHtml } from "@/lib/legacy";
+import { getBundle, readLegacyHtml } from "@/lib/legacy";
 
 export const metadata = { title: "Contact - JTrucks" };
 
@@ -8,7 +8,7 @@ export default function Page() {
     <LegacyPage
       html={readLegacyHtml("contact")}
       auth="none"
-      scripts={[]}
+      scripts={[getBundle("contact")]}
     />
   );
 }
