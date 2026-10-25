@@ -43,14 +43,6 @@ function initNavigation() {
     });
   });
 
-  const appSelect = document.getElementById("app-select");
-  if (appSelect) {
-    appSelect.addEventListener("change", () => {
-      const val = appSelect.value;
-      switchTab(val === "toutes" ? "dashboard" : val);
-    });
-  }
-
   const toggleBtn = document.getElementById("sidebar-toggle");
   if (toggleBtn) {
     toggleBtn.addEventListener("click", () => {
@@ -155,20 +147,6 @@ function switchTab(tabId, opts = {}) {
 
   const crumb = document.getElementById("breadcrumb-current");
   if (crumb) crumb.textContent = TAB_LABELS[tabId];
-
-  const appSelect = document.getElementById("app-select");
-  if (appSelect) {
-    const appTabs = [
-      "facturation",
-      "guerite",
-      "caisse",
-      "voyage",
-      "commande",
-      "administration",
-      "carburation"
-    ];
-    appSelect.value = appTabs.includes(tabId) ? tabId : "toutes";
-  }
 
   document.querySelectorAll(".period-pill").forEach((el) => {
     el.textContent = currentPeriod;
