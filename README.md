@@ -34,6 +34,18 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 | `public/vendor` (généré) | Bootstrap, Chart.js, Leaflet, jsPDF… copiés depuis npm : plus de CDN, versions épinglées |
 | `next.config.mjs` | En-têtes de sécurité (CSP, HSTS, X-Frame-Options…), cache longue durée des fichiers versionnés |
 
+## Expérience utilisateur (`legacy-src/js/`)
+
+| Fichier | Rôle |
+|---|---|
+| `loading.js` | Skeleton (1er chargement), données grisées (rechargements), barre de progression, **statut de la barre latérale** (Chargement… / Actualisation… / Mis à jour à HH:MM / Données partielles / Échec), bandeau « données partielles » avec Réessayer, rafraîchissement automatique toutes les 5 min (`AUTO_REFRESH_MS`, en pause onglet masqué) |
+| `api/formsolution.js` | Chargement des vues : échecs partiels signalés (sections concernées), échec total = vraie erreur ; **cache par période** (5 min) : revenir sur une période déjà chargée est instantané ; « Actualiser » et l'auto-refresh forcent le rechargement |
+| `state.js` | Onglet et période dans l'URL (`#tab=statistiques&p=Hier`), bouton précédent/suivant, période et menu replié mémorisés (localStorage) |
+| `toast.js` | Notifications (remplacent les `alert()`), classes `app-toast*` (Bootstrap a déjà une `.toast` masquée) |
+| `ux.js` | Délai de frappe (200 ms) sur les recherches/filtres, bouton occupé pendant la génération d'un PDF, lien d'évitement, touche Échap |
+
+Le CSS correspondant est à la fin de `public/assets/css/components.css`. Tout respecte le mode sombre et « réduire les animations ».
+
 ## Limites connues
 
 - Le limiteur de débit est **en mémoire** (par instance serverless) : protection « au mieux ». Pour une limite stricte, utiliser Upstash Redis / Vercel KV (`lib/rate-limit.ts`).

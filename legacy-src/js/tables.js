@@ -618,7 +618,7 @@ function initPaginatedDynamicTable(config) {
     pdfBtn.dataset.pdtBound = "1";
     pdfBtn.addEventListener("click", () => {
       if (!reg.exportRows.length) {
-        alert("Aucune donnée à exporter pour le filtre / la recherche en cours.");
+        notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
         return;
       }
       const periodLabel = typeof getPeriodLabel === "function" ? getPeriodLabel() : null;

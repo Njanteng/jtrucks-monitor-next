@@ -20,7 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="stylesheet" href="/assets/css/layout.css" />
         <link rel="stylesheet" href="/assets/css/components.css" />
       </head>
-      <body>
+      <body className="is-loading is-loading--initial">
         {children}
         <Analytics />
         <SpeedInsights />

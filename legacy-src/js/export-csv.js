@@ -35,7 +35,7 @@ function csvEscapeCell(value) {
  */
 function downloadCsvRows(headers, rows, title) {
   if (!rows || !rows.length) {
-    alert("Aucune donnée à exporter pour le filtre / la recherche en cours.");
+    notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
     return;
   }
 

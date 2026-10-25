@@ -139,7 +139,7 @@ function openFacturationPdfExportModal() {
   const rows = filterFacturationRowsBySearch(sourceRows, factureHeaders);
 
   if (!rows.length) {
-    alert("Aucune facture à exporter pour le filtre / la recherche en cours.");
+    notify("Aucune facture à exporter pour le filtre / la recherche en cours.", "warning");
     return;
   }
 

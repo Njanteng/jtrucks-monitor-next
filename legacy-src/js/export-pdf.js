@@ -318,7 +318,7 @@ function initPdfFieldsModal() {
 
   confirmBtn.addEventListener("click", async () => {
     if (PdfFieldsState.selected.length < 3) {
-      alert("Sélectionnez au moins 3 champs pour générer le PDF.");
+      notify("Sélectionnez au moins 3 champs pour générer le PDF.", "warning");
       return;
     }
     const modalEl = document.getElementById("modal-pdf-fields");
@@ -349,7 +349,7 @@ function exportTablePdf(tbodyId, title, searchInputId) {
   );
 
   if (!rows.length) {
-    alert("Aucune donnée à exporter pour le filtre / la recherche en cours.");
+    notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
     return;
   }
 

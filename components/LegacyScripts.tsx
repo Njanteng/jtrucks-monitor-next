@@ -42,7 +42,11 @@ export default function LegacyScripts({ scripts, auth }: { scripts: string[]; au
         // passé quand Next a hydraté la page : on le redéclenche une fois.
         document.dispatchEvent(new Event("DOMContentLoaded"));
       })
-      .catch((err) => console.error(err));
+      .catch((err) => {
+        console.error(err);
+        // Scripts non chargés : ne pas laisser le skeleton tourner indéfiniment.
+        document.body.classList.remove("is-loading", "is-loading--initial");
+      });
   }, [auth, scripts]);
 
   return null;

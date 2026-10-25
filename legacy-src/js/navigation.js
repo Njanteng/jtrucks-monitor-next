@@ -5,7 +5,6 @@
 
 const TAB_LABELS = {
   dashboard: "Tableau de bord",
-  about: "À propos",
   statistiques: "Statistiques",
   rapports: "Rapports",
   exploitation: "Exploitation",
@@ -43,7 +42,6 @@ function initNavigation() {
       closeMobileSidebar();
     });
   });
-  document.getElementById("btn-about")?.addEventListener("click", () => switchTab("about"));
 
   const appSelect = document.getElementById("app-select");
   if (appSelect) {
@@ -62,6 +60,7 @@ function initNavigation() {
       } else {
         document.getElementById("sidebar").classList.toggle("collapsed");
         document.querySelector(".app-shell").classList.toggle("sidebar-collapsed");
+        ViewState.saveSidebar(document.getElementById("sidebar").classList.contains("collapsed"));
       }
     });
   }
@@ -83,7 +82,7 @@ function initNavigation() {
     btn.addEventListener("click", async () => {
       btn.classList.add("spinning");
       try {
-        await refreshAll();
+        await refreshAll({ force: true });
       } finally {
         setTimeout(() => btn.classList.remove("spinning"), 400);
       }
@@ -132,7 +131,7 @@ function closeMobileSidebar() {
   document.getElementById("sidebar-overlay")?.classList.remove("visible");
 }
 
-function switchTab(tabId) {
+function switchTab(tabId, opts = {}) {
   if (!TAB_LABELS[tabId]) return;
   currentTab = tabId;
 
@@ -147,8 +146,12 @@ function switchTab(tabId) {
   });
 
   document.querySelectorAll(".sidebar .nav-link[data-tab]").forEach((link) => {
-    link.classList.toggle("active", link.dataset.tab === tabId);
+    const active = link.dataset.tab === tabId;
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
   });
+  document.title = `${TAB_LABELS[tabId]} · JTrucks Monitor`;
 
   const crumb = document.getElementById("breadcrumb-current");
   if (crumb) crumb.textContent = TAB_LABELS[tabId];
@@ -174,6 +177,9 @@ function switchTab(tabId) {
   if (tabId === "dashboard") refreshFleetMap();
 
   if (typeof onTabChange === "function") onTabChange(tabId);
+
+  // Onglet dans l'URL (bouton « précédent »). `silent` : restauration, pas d'entrée d'historique.
+  if (!opts.silent) ViewState.sync("push");
 }
 
 function initPeriodSelector() {
@@ -247,28 +253,16 @@ function applyPeriod(period, from, to) {
     el.textContent = period;
   });
 
+  document.querySelectorAll("#period-dropdown [data-period]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.period === period);
+  });
+
   setPeriodFromLabel(period, from, to);
   if (typeof updatePeriodDisplays === "function") updatePeriodDisplays();
-  refreshAll().catch((err) => {
-    console.error(err);
-    alert("Erreur de chargement : " + err.message);
-  });
-}
-
-/** Indicateur système sidebar */
-function updateSystemStatus(ok, message) {
-  const status = document.querySelector(".sidebar__status");
-  const text = document.querySelector(".sidebar__status-text");
-  if (!status || !text) return;
-  if (ok) {
-    status.style.background = "";
-    status.style.color = "";
-    text.textContent = message || "Système opérationnel";
-  } else {
-    status.style.background = "var(--danger-light)";
-    status.style.color = "var(--danger)";
-    text.textContent = message || "Erreur API";
-  }
+  ViewState.sync("replace");
+  // Période déjà chargée récemment : affichage instantané (cache) ; sinon requêtes.
+  // L'erreur éventuelle est signalée par LoadingUI (toast + statut).
+  refreshAll().catch((err) => console.error(err));
 }
 
 function toggleNotifPanel() {

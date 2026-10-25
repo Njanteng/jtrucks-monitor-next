@@ -1,3 +1,4 @@
+<a class="skip-link" href="#main-content">Aller au contenu</a>
 <div class="sidebar-overlay" id="sidebar-overlay"></div>
 
   <div class="app-shell">
@@ -45,9 +46,9 @@
       </nav>
 
       <div class="sidebar__footer">
-        <div class="sidebar__status">
+        <div class="sidebar__status sidebar__status--loading">
           <span class="status-dot"></span>
-          <span class="sidebar__status-text">Système opérationnel</span>
+          <span class="sidebar__status-text">Chargement…</span>
         </div>
         <div class="sidebar__user">
           <div class="sidebar__avatar" id="sidebar-fullname-initials"></div>
@@ -74,7 +75,6 @@
         </div>
 
         <div class="topbar__right">
-          <button type="button" class="period-btn" id="btn-about"><i class="bi bi-info-circle"></i><span>À propos</span></button>
           <div class="period-selector">
             <button type="button" class="period-btn" id="period-btn">
               <i class="bi bi-calendar3"></i>
@@ -105,7 +105,13 @@
         </div>
       </header>
 
-      <main class="content">
+      <div class="alert-banner" id="partial-banner" role="alert" hidden>
+        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+        <span data-banner-text></span>
+        <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Réessayer</button>
+      </div>
+
+      <main class="content" id="main-content" tabindex="-1">
 
         <!-- ════ ONGLET 1 — TABLEAU DE BORD ════ -->
         <section class="tab-panel" id="tab-dashboard">
@@ -113,7 +119,6 @@
             <div>
               <div class="page-header__title-row">
                 <h1>Tableau de bord général</h1>
-                <span class="live-badge"><span class="dot"></span> Données en direct</span>
               </div>
               <p class="page-header__sub">Vue consolidée de l'activité transport</p>
             </div>
@@ -1285,10 +1290,6 @@
             </div>
           </div>
 
-        </section>
-
-        <section class="tab-panel" id="tab-about" hidden>
-          <div id="about-content"></div>
         </section>
       </main>
 

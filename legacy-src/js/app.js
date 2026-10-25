@@ -4,6 +4,7 @@
  */
 
 document.addEventListener("DOMContentLoaded", async () => {
+  ViewState.restore(); // onglet / période / menu replié depuis l'URL ou le stockage local
   initNavigation();
   initDashboard();
   initStats();
@@ -12,13 +13,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   initExploitation();
   initModals();
   initFleetMap();
-  initAbout();
+  initLoadingUI();
 
-  switchTab("dashboard");
-  setPeriodFromLabel(currentPeriod);
+  switchTab(ViewState.initialTab(), { silent: true });
+  ViewState.applyRestoredPeriod();
+  ViewState.sync("replace");
+  window.addEventListener("popstate", ViewState.onPopState);
 
   document.addEventListener("jtrucks:data-ready", () => {
-    updateSystemStatus(true, "Système opérationnel");
     const footer = document.querySelector(".app-footer span:last-child");
     if (footer && Store.lastRefresh) {
       footer.textContent =
@@ -28,7 +30,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   document.addEventListener("jtrucks:data-error", (e) => {
-    updateSystemStatus(false, "Erreur API");
     console.error(e.detail);
   });
 
@@ -40,12 +41,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       "— données FormSolution chargées"
     );
   } catch (err) {
-    updateSystemStatus(false, "Erreur API");
-    alert(
-      "Impossible de charger les données FormSolution.\n" +
-        (err?.message || err) +
-        "\n\nVérifiez le réseau / CORS / identifiants."
-    );
+    // Déjà signalé à l'utilisateur par LoadingUI (statut + notification « Réessayer »).
+    console.error(err);
   }
 });
 

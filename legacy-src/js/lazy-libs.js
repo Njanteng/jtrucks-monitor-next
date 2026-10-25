@@ -28,7 +28,7 @@ async function ensurePdfLibs() {
     return !!(window.jspdf && window.jspdf.jsPDF);
   } catch (e) {
     console.error(e);
-    alert("Le module d'export PDF n'a pas pu être chargé. Vérifiez votre connexion et réessayez.");
+    notify("Le module d'export PDF n'a pas pu être chargé. Vérifiez votre connexion et réessayez.", "error");
     return false;
   }
 }

@@ -473,8 +473,49 @@ function currentPeriodKey() {
   ]);
 }
 
-async function refreshAll() {
+/**
+ * Cache des chargements par période : revenir sur une période déjà chargée
+ * depuis moins de PERIOD_CACHE_TTL_MS s'affiche instantanément, sans requête.
+ * « Actualiser » et le rafraîchissement automatique passent { force: true }.
+ * Un chargement partiel (vue en échec) n'est jamais mis en cache.
+ */
+const PERIOD_CACHE_TTL_MS = 5 * 60 * 1000;
+const PERIOD_CACHE_MAX = 8;
+const _periodCache = new Map();
+
+function _cachePeriod(key) {
+  _periodCache.delete(key);
+  _periodCache.set(key, {
+    data: Store.data,
+    employes: Store.employes,
+    vehicules: Store.vehicules,
+    at: Store.lastRefresh
+  });
+  while (_periodCache.size > PERIOD_CACHE_MAX) _periodCache.delete(_periodCache.keys().next().value);
+}
+
+function _restorePeriodFromCache(key) {
+  const c = _periodCache.get(key);
+  if (!c) return false;
+  if (Date.now() - c.at.getTime() > PERIOD_CACHE_TTL_MS) {
+    _periodCache.delete(key);
+    return false;
+  }
+  Store.data = c.data;
+  Store.employes = c.employes;
+  Store.vehicules = c.vehicules;
+  Store.lastRefresh = c.at;
+  Store.failedViews = [];
+  Store.error = null;
+  Store.loading = false;
+  document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
+  LoadingUI.stop();
+  return true;
+}
+
+async function refreshAll({ force = false } = {}) {
   const key = currentPeriodKey();
+  if (!force && !_refreshInFlight && _restorePeriodFromCache(key)) return Store;
   if (_refreshInFlight) {
     if (key === _refreshInFlightKey) return _refreshInFlight;
     if (!_refreshQueued) {
@@ -482,14 +523,17 @@ async function refreshAll() {
         .catch(() => {})
         .then(() => {
           _refreshQueued = null;
-          return refreshAll();
+          return refreshAll({ force });
         });
     }
     return _refreshQueued;
   }
   _refreshInFlightKey = key;
+  LoadingUI.start(); // skeleton (1er chargement) ou grisé (rechargement) — voir loading.js
   _refreshInFlight = _refreshAllImpl().finally(() => {
     _refreshInFlight = null;
+    // Un rechargement est en file (changement de période) : l'interface reste en chargement.
+    if (!_refreshQueued) LoadingUI.stop();
   });
   return _refreshInFlight;
 }
@@ -528,6 +572,21 @@ async function _refreshAllImpl() {
         return fetchView(name, filter);
       })
     );
+
+    // Toutes les vues en échec = problème réseau/serveur : vraie erreur (et non
+    // un tableau de bord « vide » affiché comme à jour).
+    if (results.every((r) => r.status === "rejected")) {
+      throw new Error("Le serveur FormSolution ne répond pas. Vérifiez votre connexion puis réessayez.");
+    }
+    // Échecs partiels : on garde les sections qui ont répondu et on signale les autres.
+    // (commandes_extended retombe déjà sur commandes plus bas.)
+    const failedLabels = [
+      ...new Set(
+        entries
+          .filter(([key], idx) => key !== "commandes_extended" && results[idx].status === "rejected")
+          .map(([key]) => MODULE_LABELS[key] || key)
+      )
+    ];
 
     const next = {};
     entries.forEach(([key, name], idx) => {
@@ -590,7 +649,9 @@ async function _refreshAllImpl() {
     Store.data = next;
     extractEmployesAndVehicules();
     Store.lastRefresh = new Date();
+    Store.failedViews = failedLabels;
     Store.loading = false;
+    if (!failedLabels.length) _cachePeriod(startKey);
 
     document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
     return Store;

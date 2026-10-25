@@ -46,7 +46,7 @@ const BUNDLES = {
     "api/formsolution.js", "metrics.js", "charts.js", "map.js", "tables.js",
     "export-pdf.js", "export-csv.js", "statistiques.js", "navigation.js",
     "dashboard.js", "apps.js", "export-pdf-facturation.js", "exploitation.js",
-    "about.js", "modals.js", "app.js",
+    "modals.js", "toast.js", "state.js", "ux.js", "loading.js", "app.js",
   ],
   login: ["api/session.js", "auth.js", "login-page.js"],
   contact: ["contact-form.js"],

@@ -223,7 +223,7 @@ function initStatTable(config) {
       btn.addEventListener("click", () => {
         const rows = config._exportRows || [];
         if (!rows.length) {
-          alert("Aucune donnée à exporter pour le filtre / la recherche en cours.");
+          notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
           return;
         }
         const periodLabel = typeof getPeriodLabel === "function" ? getPeriodLabel() : null;
