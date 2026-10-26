@@ -46,6 +46,12 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 
 Le CSS correspondant est à la fin de `public/assets/css/components.css`. Tout respecte le mode sombre et « réduire les animations ».
 
+## Disposition
+
+- **Date de la période** : un seul bloc dans la barre supérieure, à gauche du sélecteur de période (masqué sur mobile).
+- **Actualiser** : icône ⟳ dans la pastille de statut en bas de la barre latérale (elle tourne pendant tout chargement). Reste visible quand le menu est replié.
+- **Garde d'accès** : un petit script dans le `<head>` (`app/(dashboard)/layout.tsx`, `app/(auth)/layout.tsx`) masque la page et redirige *avant* le premier rendu, sans attendre les scripts de l'application.
+
 ## Limites connues
 
 - Le limiteur de débit est **en mémoire** (par instance serverless) : protection « au mieux ». Pour une limite stricte, utiliser Upstash Redis / Vercel KV (`lib/rate-limit.ts`).

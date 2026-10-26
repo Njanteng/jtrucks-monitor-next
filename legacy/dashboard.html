@@ -36,6 +36,7 @@
         <div class="sidebar__status sidebar__status--loading">
           <span class="status-dot"></span>
           <span class="sidebar__status-text">Chargement…</span>
+          <button type="button" class="sidebar__refresh" data-action="refresh" aria-label="Actualiser les données" title="Actualiser les données"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
         </div>
         <div class="sidebar__user">
           <div class="sidebar__avatar" id="sidebar-fullname-initials"></div>
@@ -62,6 +63,9 @@
         </div>
 
         <div class="topbar__right">
+          <div class="period-context" id="period-context" title="Période affichée">
+            <i class="bi bi-calendar-event" aria-hidden="true"></i><span></span>
+          </div>
           <div class="period-selector">
             <button type="button" class="period-btn" id="period-btn">
               <i class="bi bi-calendar3"></i>
@@ -109,7 +113,6 @@
               </div>
               <p class="page-header__sub">Vue consolidée de l'activité transport</p>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
 
           <!-- <div class="app-chips">
@@ -343,7 +346,6 @@
               <h1>Statistiques</h1>
               <p class="page-header__sub">Vision Direction Générale — performance, rentabilité, taux de transformation et utilisation des ressources</p>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
 
           <div class="stats-columns">
@@ -709,7 +711,6 @@
                 <p class="page-header__sub">Ressources mobilisées et disponibles en temps réel</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
 
           <div class="kpi-grid kpi-grid--3" id="kpi-exploitation"></div>
@@ -836,7 +837,6 @@
                 <p class="page-header__sub">Suivi des factures émises et encaissements</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
           <div class="kpi-grid" id="kpi-facturation"></div>
           <div class="panel">
@@ -903,7 +903,6 @@
                 <p class="page-header__sub">Entrées et sorties de véhicules</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
           <div class="kpi-grid" id="kpi-guerite"></div>
           <div class="panel">
@@ -946,7 +945,6 @@
                 <p class="page-header__sub">Encaissements, décaissements et opérations</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
           <div class="kpi-grid" id="kpi-caisse"></div>
           <div class="panel">
@@ -989,7 +987,6 @@
                 <p class="page-header__sub">Suivi des missions et ressources mobilisées</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
           <div class="kpi-grid" id="kpi-voyage"></div>
           <div class="kpi-grid" id="kpi-voyage-charges"></div>
@@ -1029,7 +1026,6 @@
                 <p class="page-header__sub">Carnet de commandes clients</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
           <div class="kpi-grid" id="kpi-commande"></div>
           <div class="panel">
@@ -1072,7 +1068,6 @@
                 <p class="page-header__sub">Ressources humaines et parc de véhicules</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
           <div class="kpi-grid" id="kpi-admin"></div>
 
@@ -1161,7 +1156,6 @@
                 <p class="page-header__sub">Ravitaillements et consommation flotte</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-action="refresh"><i class="bi bi-arrow-clockwise"></i> Actualiser</button>
           </div>
           <div class="carbu-prix-row">
             <label for="carbu-prix-litre">Prix du litre (FCFA)</label>

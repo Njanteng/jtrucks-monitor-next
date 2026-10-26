@@ -203,7 +203,7 @@ test("« Actualiser » : données grisées (pas de skeleton) pendant le recharge
   await expect(page.locator("body")).not.toHaveClass(/is-loading/, { timeout: 15_000 });
 
   await request.get(`${MOCK}/config?delay=900`);
-  await page.locator('#tab-dashboard [data-action="refresh"]').click();
+  await page.locator(".sidebar__refresh").click();
   await expect(page.locator("body")).toHaveClass(/is-loading--refresh/);
   await expect(page.locator("body")).not.toHaveClass(/is-loading--initial/);
   await expect(page.locator(".sidebar__status-text")).toContainText("Actualisation");
@@ -278,7 +278,7 @@ test("cache par période : retour instantané, « Actualiser » force le recharg
   expect(await count()).toBe(c1); // déjà chargée : aucune requête
   await expect(statusText(page)).toContainText(/Mis à jour à/);
 
-  await page.locator('#tab-dashboard [data-action="refresh"]').click();
+  await page.locator(".sidebar__refresh").click();
   await expect.poll(count, { timeout: 10_000 }).toBeGreaterThan(c1);
 });
 
@@ -376,4 +376,76 @@ test("accessibilité : lien d'évitement et touche Échap", async ({ page }) => 
   await expect(page.locator("#period-dropdown")).toHaveClass(/open/);
   await page.keyboard.press("Escape");
   await expect(page.locator("#period-dropdown")).not.toHaveClass(/open/);
+});
+
+// ───────── Pas d'affichage furtif, date et Actualiser repositionnés ─────────
+
+// Polices Google (CSS externe) : simulées pour que le test ne dépende pas du réseau.
+async function stubFonts(page: Page) {
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) =>
+    r.fulfill({ status: 200, contentType: "text/css", body: "" }),
+  );
+}
+
+test("pas d'affichage furtif du dashboard sans session navigateur", async ({ page, context }) => {
+  // Cookie serveur présent (autre onglet) mais sessionStorage vide : avant, la page s'affichait
+  // jusqu'au chargement des scripts. On retarde les scripts JS de l'application de 3 s pour le prouver (le CSS n'est pas retardé : un script placé après une feuille de style attend qu'elle soit chargée).
+  await stubFonts(page);
+  await context.addCookies([{ name: "jtm_session", value: "1", url: "http://localhost:3200" }]);
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await page.waitForURL("**/login", { timeout: 2000, waitUntil: "commit" }); // redirigé par le script de garde, sans attendre les scripts retardés
+});
+
+test("page de login : pas d'affichage furtif quand on est déjà connecté", async ({ page, context }) => {
+  await stubFonts(page);
+  await context.addCookies([{ name: "jtm_session", value: "1", url: "http://localhost:3200" }]);
+  await page.addInitScript(() => sessionStorage.setItem("jtm-auth", "1"));
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.continue();
+  });
+  await page.goto("/login", { waitUntil: "commit" });
+  await page.waitForURL((u) => u.pathname === "/", { timeout: 2000, waitUntil: "commit" });
+});
+
+test("drapeau local périmé : pas de boucle de redirection", async ({ page }) => {
+  // Drapeau « connecté » dans le navigateur mais aucun cookie serveur.
+  await page.addInitScript(() => sessionStorage.setItem("jtm-auth", "1"));
+  await page.goto("/");
+  await expect(page.locator("#login-form")).toBeVisible();
+  expect(page.url()).toContain("/login?auth=required");
+  expect(await page.evaluate(() => sessionStorage.getItem("jtm-auth"))).toBeNull();
+});
+
+test("date près du sélecteur de période, Actualiser près du statut", async ({ page }) => {
+  await openApp(page);
+
+  // Date : un seul bloc, dans la barre supérieure, à côté du sélecteur — plus dans les en-têtes de page
+  const ctx = page.locator(".topbar .period-context");
+  await expect(ctx).toBeVisible();
+  await expect(ctx).toContainText(/\d{4}/); // ex. « 25 octobre 2026 »
+  expect(await page.locator(".page-header .period-context").count()).toBe(0);
+  const [a, b] = await Promise.all([ctx.boundingBox(), page.locator("#period-btn").boundingBox()]);
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(8); // même ligne
+  expect(b!.x - (a!.x + a!.width)).toBeLessThan(24); // collés
+
+  // le texte suit la période, y compris sur un autre onglet
+  await pickPeriod(page, "Hier");
+  await loaded(page);
+  await page.click('.sidebar .nav-link[data-tab="facturation"]');
+  const yesterday = await ctx.textContent();
+  expect(yesterday).not.toBe("");
+  expect(await page.locator(".topbar .period-context").count()).toBe(1);
+
+  // Actualiser : dans le statut de la barre latérale, plus dans les en-têtes
+  expect(await page.locator(".page-header [data-action='refresh']").count()).toBe(0);
+  const btn = page.locator(".sidebar__status .sidebar__refresh");
+  await expect(btn).toBeVisible();
+  const [s1, s2] = await Promise.all([page.locator(".sidebar__status-text").boundingBox(), btn.boundingBox()]);
+  expect(Math.abs((s1!.y + s1!.height / 2) - (s2!.y + s2!.height / 2))).toBeLessThan(8);
+  await expect(btn).toHaveAttribute("aria-label", "Actualiser les données");
 });

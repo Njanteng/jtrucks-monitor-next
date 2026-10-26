@@ -3,8 +3,11 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr">
+    <html lang="fr" suppressHydrationWarning>
       <head>
+        {/* Garde d'accès AVANT le premier rendu : pas d'affichage furtif de la mauvaise page. */}
+        <style dangerouslySetInnerHTML={{ __html: "html:not(.auth-ok) body{visibility:hidden}" }} />
+        <script dangerouslySetInnerHTML={{ __html: "(function(){try{if(sessionStorage.getItem(\"jtm-auth\")){document.documentElement.classList.add(\"auth-ok\");return}}catch(e){}location.replace(\"/login\")})()" }} />
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
         <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
         <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />

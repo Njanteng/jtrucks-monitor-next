@@ -2330,7 +2330,7 @@ body.is-loading--initial :is(.big-card, .app-summary-grid, .kpi-grid, .panel__bo
   z-index: 4;
   border-radius: inherit;
   background: linear-gradient(100deg, var(--skel-base) 30%, var(--skel-shine) 50%, var(--skel-base) 70%) 0 0 / 300% 100%;
-  animation: skeleton-shimmer 2.8s linear infinite;
+  animation: skeleton-shimmer 5s linear infinite;
 }
 /* Grilles remplies par le JS : hauteur minimale pour que le skeleton soit visible. */
 body.is-loading--initial .app-summary-grid { min-height: 120px; }
@@ -2366,7 +2366,7 @@ body.is-loading #load-bar { opacity: 1; }
   width: 40%;
   background: var(--primary);
   border-radius: 3px;
-  animation: load-bar-slide 2.2s ease-in-out infinite;
+  animation: load-bar-slide 4s ease-in-out infinite;
 }
 @keyframes load-bar-slide {
   from { transform: translateX(-100%); }
@@ -2504,3 +2504,35 @@ button.is-busy::before {
   animation: spin 0.7s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) { button.is-busy::before { animation-duration: 2s; } }
+
+
+/* ═══════════════════════════════════════
+   Date de la période (barre supérieure) et bouton Actualiser (statut)
+═══════════════════════════════════════ */
+.topbar .period-context:has(span:empty) { visibility: hidden; } /* avant que le JS n'écrive la date */
+@media (max-width: 767.98px) { .topbar .period-context { display: none; } }
+
+.sidebar__status-text { flex: 1; min-width: 0; }
+.sidebar__refresh {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.sidebar__refresh:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+/* Tourne pendant tout chargement (manuel, période, automatique). */
+.sidebar__refresh.spinning i,
+body.is-loading .sidebar__refresh i { animation: spin 1s linear infinite; }
+/* Menu replié : seul le bouton reste visible. */
+.sidebar.collapsed .sidebar__status { justify-content: center; padding: 6px 0; }
+.sidebar.collapsed .sidebar__status .status-dot { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar__refresh.spinning i, body.is-loading .sidebar__refresh i { animation-duration: 3s; }
+}

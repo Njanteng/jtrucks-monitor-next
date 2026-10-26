@@ -3,8 +3,11 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr">
+    <html lang="fr" suppressHydrationWarning>
       <head>
+        {/* Garde d'accès AVANT le premier rendu : pas d'affichage furtif de la mauvaise page. */}
+        <style dangerouslySetInnerHTML={{ __html: "html:not(.auth-ok) body{visibility:hidden}" }} />
+        <script dangerouslySetInnerHTML={{ __html: "(function(){try{if(/[?&]auth=required\\b/.test(location.search))sessionStorage.removeItem(\"jtm-auth\");if(sessionStorage.getItem(\"jtm-auth\")){location.replace(\"/\");return}}catch(e){}document.documentElement.classList.add(\"auth-ok\")})()" }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />

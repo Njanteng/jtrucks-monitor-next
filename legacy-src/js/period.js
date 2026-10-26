@@ -187,13 +187,6 @@ function updatePeriodDisplays() {
 }
 
 function initPeriodDisplays() {
-  document.querySelectorAll(".page-header").forEach((header) => {
-    if (header.querySelector(".period-context")) return;
-    const display = document.createElement("div");
-    display.className = "period-context";
-    display.innerHTML = '<i class="bi bi-calendar3"></i><span></span>';
-    header.insertBefore(display, header.lastElementChild);
-  });
   document.querySelectorAll(".modal .modal-header").forEach((header) => {
     const title = header.querySelector(".modal-title");
     if (!title || header.querySelector(".period-context")) return;

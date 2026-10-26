@@ -9,7 +9,7 @@ export function proxy(req: NextRequest) {
   if (!req.cookies.has("jtm_session")) {
     const url = req.nextUrl.clone();
     url.pathname = "/login";
-    url.search = "";
+    url.search = "?auth=required"; // la page de login efface alors un éventuel drapeau local périmé
     return NextResponse.redirect(url);
   }
   return NextResponse.next();
