@@ -449,3 +449,30 @@ test("date près du sélecteur de période, Actualiser près du statut", async (
   expect(Math.abs((s1!.y + s1!.height / 2) - (s2!.y + s2!.height / 2))).toBeLessThan(8);
   await expect(btn).toHaveAttribute("aria-label", "Actualiser les données");
 });
+
+// ───────── Bloc utilisateur de la barre latérale et badges « temps réel » supprimés ─────────
+
+test("plus de bloc utilisateur dans la barre latérale, ni de badge « Temps réel »", async ({ page }) => {
+  const jsErrors: string[] = [];
+  page.on("pageerror", (e) => jsErrors.push(e.message));
+  await openApp(page);
+
+  // Barre latérale : seul le statut reste en pied de page
+  expect(await page.locator(".sidebar__user, #sidebar-fullname, #sidebar-username, .sidebar .sidebar__avatar").count()).toBe(0);
+  await expect(page.locator(".sidebar__footer .sidebar__status")).toBeVisible();
+
+  // Le menu utilisateur de la barre supérieure fonctionne toujours (déconnexion accessible)
+  await expect(page.locator("#topbar-fullname")).toHaveText("Demo User");
+  await page.click("#btn-user-menu");
+  await expect(page.locator("#btn-logout")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Aucun badge « Temps réel », ni sur le tableau de bord ni sur Exploitation
+  for (const tab of ["dashboard", "exploitation"]) {
+    await page.click(`.sidebar .nav-link[data-tab="${tab}"]`);
+    await expect(page.locator(`#tab-${tab}`)).toBeVisible();
+    await expect(page.getByText("Temps réel", { exact: true })).toHaveCount(0);
+    expect(await page.locator(".realtime-pill, .exploit-resource__pill, .live-badge").count()).toBe(0);
+  }
+  expect(jsErrors.filter((m) => /null/.test(m))).toEqual([]); // plus d'accès à des éléments supprimés
+});

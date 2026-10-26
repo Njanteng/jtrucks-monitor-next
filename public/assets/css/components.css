@@ -99,26 +99,6 @@ html.dark-mode .kpi-card--facturation .kpi-card__detail { color: var(--text-mute
 .page-header__icon.carburation { background: var(--danger-light); color: var(--app-carburation); }
 .page-header__icon.exploitation { background: var(--info-light); color: var(--app-exploitation); }
 
-.live-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 11px;
-  border-radius: var(--radius-pill);
-  background: var(--success-light);
-  color: var(--success);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.live-badge .dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--success);
-  animation: pulse-live 1.8s ease-in-out infinite;
-}
-
 .btn-refresh {
   display: inline-flex;
   align-items: center;
@@ -332,29 +312,6 @@ html.dark-mode .kpi-card--facturation .kpi-card__detail { color: var(--text-mute
   text-transform: uppercase;
   color: var(--text-secondary);
   margin: 0 0 4px;
-}
-
-.exploit-resource__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--neutral-light);
-  border: 1px solid var(--border);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.exploit-resource__pill .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success);
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
 }
 
 /* ── Valeur dominante : dispo / total ── */
@@ -757,27 +714,6 @@ html.dark-mode .kpi-card--facturation .kpi-card__detail { color: var(--text-mute
   color: var(--primary);
   font-size: 11px;
   font-weight: 600;
-}
-
-/* Exception carte Exploitation : jamais filtrée, toujours temps réel */
-.realtime-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: var(--success-light);
-  color: var(--success);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.realtime-pill .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success);
-  animation: pulse-dot 2s ease-in-out infinite;
 }
 
 .big-card__value {

@@ -86,11 +86,7 @@ function getInitials(fullName) {
 
 const user = getUserInfo();
 if (user) {
-    document.getElementById('sidebar-fullname-initials').innerHTML = getInitials(user.fullName);
-    document.getElementById('sidebar-fullname').innerHTML = user.fullName;
-    document.getElementById('sidebar-username').innerHTML = user.name;
-
-    // Point 4 — Menu utilisateur topbar : même logique que la Sidebar.
+    // Menu utilisateur (barre supérieure).
     document.getElementById('topbar-fullname-initials').innerHTML = getInitials(user.fullName);
     document.getElementById('topbar-fullname').innerHTML = user.fullName;
     document.getElementById('topbar-username').innerHTML = user.name;
