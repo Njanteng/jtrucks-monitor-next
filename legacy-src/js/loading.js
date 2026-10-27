@@ -7,15 +7,13 @@
  *   -> anciennes données grisées
  * - le statut de la barre latérale (ex-« Système opérationnel ») affiche
  *   Chargement… / Actualisation… / Mis à jour à HH:MM / Données partielles / Échec
- * - rafraîchissement automatique toutes les 5 min, en pause onglet masqué
+ * - pas de rafraîchissement automatique : les données se rechargent au changement de
+ *   période et via le bouton « Actualiser » de la barre latérale
  *
  * start()/stop() sont appelés par refreshAll() (api/formsolution.js).
  */
 const LoadingUI = (() => {
-  const AUTO_REFRESH_MS = 5 * 60 * 1000; // intervalle entre deux chargements
-  const CHECK_EVERY_MS = 30 * 1000; // fréquence du contrôle
-  let lastAttemptAt = 0; // dernier DÉMARRAGE (réussi ou non) : évite de marteler l'API en cas d'erreur
-  let timer = null;
+  let initialized = false;
 
   const clock = (d) =>
     d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -56,7 +54,6 @@ const LoadingUI = (() => {
   }
 
   function start() {
-    lastAttemptAt = Date.now();
     const initial = !Store.lastRefresh;
     const cl = document.body.classList;
     cl.add("is-loading");
@@ -76,16 +73,9 @@ const LoadingUI = (() => {
     announce(Store.error ? "Échec du chargement des données." : "");
   }
 
-  function maybeAutoRefresh() {
-    if (document.hidden || Store.loading || !lastAttemptAt) return;
-    if (Date.now() - lastAttemptAt < AUTO_REFRESH_MS) return;
-    refreshAll({ force: true }).catch((e) =>
-      console.warn("Rafraîchissement automatique échoué :", e.message)
-    );
-  }
-
   function init() {
-    if (timer) return; // une seule initialisation
+    if (initialized) return; // une seule initialisation
+    initialized = true;
     if (!document.getElementById("load-bar")) {
       const bar = document.createElement("div");
       bar.id = "load-bar";
@@ -100,11 +90,6 @@ const LoadingUI = (() => {
       live.setAttribute("aria-live", "polite");
       document.body.appendChild(live);
     }
-    timer = setInterval(maybeAutoRefresh, CHECK_EVERY_MS);
-    // Retour sur l'onglet après une longue absence : mise à jour immédiate.
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) maybeAutoRefresh();
-    });
     // Erreur de chargement : notification avec « Réessayer » (session expirée = redirection, pas de toast).
     document.addEventListener("jtrucks:data-error", (e) => {
       const msg = (e.detail && e.detail.message) || "erreur inconnue";

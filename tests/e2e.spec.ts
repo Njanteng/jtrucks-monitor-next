@@ -1,3 +1,4 @@
+import { promises as fs } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 // Chaque test utilise sa propre "IP" (x-forwarded-for) pour isoler le limiteur de débit.
@@ -214,7 +215,7 @@ test("« Actualiser » : données grisées (pas de skeleton) pendant le recharge
   await expect(page.locator(".sidebar__status-text")).toContainText(/Mis à jour à/);
 });
 
-test("rafraîchissement automatique toutes les 5 minutes", async ({ page, request }) => {
+test("aucun rechargement automatique (ni minuteur, ni retour sur l'onglet)", async ({ page, request }) => {
   await page.clock.install();
   await login(page);
   await page.waitForURL("**/");
@@ -224,11 +225,13 @@ test("rafraîchissement automatique toutes les 5 minutes", async ({ page, reques
   const before = await count();
   expect(before).toBeGreaterThan(0);
 
-  await page.clock.fastForward(2 * 60_000); // trop tôt : rien ne doit partir
-  await page.waitForTimeout(500);
+  await page.clock.fastForward(20 * 60_000); // 20 minutes plus tard : rien ne doit partir
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(800);
   expect(await count()).toBe(before);
 
-  await page.clock.fastForward(4 * 60_000); // > 5 min depuis le dernier chargement
+  // le rechargement manuel, lui, fonctionne toujours
+  await page.locator(".sidebar__refresh").click();
   await expect.poll(count, { timeout: 10_000 }).toBeGreaterThan(before);
 });
 
@@ -475,4 +478,261 @@ test("plus de bloc utilisateur dans la barre latérale, ni de badge « Temps ré
     expect(await page.locator(".realtime-pill, .exploit-resource__pill, .live-badge").count()).toBe(0);
   }
   expect(jsErrors.filter((m) => /null/.test(m))).toEqual([]); // plus d'accès à des éléments supprimés
+});
+
+// ───────── Tableaux : colonnes prioritaires, cartes mobiles, exports à cases ─────────
+
+/** Injecte N commandes réalistes (26 champs) dans le VRAI moteur de tableaux (comme apps.js). */
+async function seedCommandes(page: Page, n = 3) {
+  await page.evaluate((count) => {
+    const rows = Array.from({ length: count }, (_, i) => ({
+      statut: i % 3 === 0 ? "VALIDE" : i % 3 === 1 ? "ENCOURS" : "REJETE",
+      numero_commande: `CMD-${String(i + 1).padStart(4, "0")}`,
+      client_nom: `Client ${i + 1}`,
+      description_commande: `Transport lot ${i + 1}`,
+      date_commande: "2026-10-20",
+      lieu_chargement: "Douala",
+      lieu_livraison: "Yaoundé",
+      date_chargement: "2026-10-21",
+      date_livraison: "2026-10-23",
+      montant: 1250000 + i,
+      commercial_observations: "RAS",
+      marchandise: "Ciment",
+      poids_total: "30 t",
+      incoterm: "EXW",
+      mode_paiement: "VIREMENT",
+      reference_client: `RC-${i}`,
+      contact_client: "690000000",
+      transitaire: "TRANS SARL",
+      zone: "Littoral",
+      priorite: "Normale",
+      valideur: "J. Dupont",
+      date_validation: "2026-10-20",
+      numero_bl: `BL-${i}`,
+      lastUpdate: "2026-10-25T10:00:00",
+    }));
+    (window as any).initPaginatedDynamicTable({
+      theadId: "thead-commande", tbodyId: "tbody-commande", searchInputId: "search-commande",
+      countId: "search-commande-count", paginationId: "pagination-commande", rows,
+      moduleKey: "commande_principale", pageSize: 100,
+      csvBtnId: "btn-commande-csv", pdfBtnId: "btn-commande-pdf", title: "Commandes",
+    });
+  }, n);
+}
+async function openCommandes(page: Page, n = 3) {
+  await openApp(page);
+  await page.evaluate(() => (window as any).switchTab("commande")); // le menu est replié sur tablette/mobile
+  await seedCommandes(page, n);
+  await expect(page.locator("#tbody-commande > tr").first()).toBeVisible();
+}
+const shownHeaders = (page: Page, tbody = "commande") =>
+  page.locator(`table[data-cols="${tbody}"] > thead > tr:first-child > th`).evaluateAll((ths) =>
+    ths.filter((th) => getComputedStyle(th).display !== "none")
+       .map((th) => (th.childNodes[0]?.textContent || "").trim()));
+
+async function reopenCommandes(page: Page, n = 3) {
+  await page.reload();
+  await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
+  await loaded(page);
+  await seedCommandes(page, n);
+  await expect(page.locator("#tbody-commande > tr").first()).toBeVisible();
+}
+const field = (page: Page, label: string) =>
+  page.locator("#pdf-fields-available label").filter({ has: page.locator("span", { hasText: new RegExp(`^${label}$`) }) });
+const DESKTOP_COLS = ["Statut", "N° Commande", "Date commande", "CLIENT", "Montant", "Lieu chargement", "Lieu livraison"]; // 7 à 1280 px
+
+test("tableau Commandes : 7 colonnes prioritaires sur ordinateur, les autres restent dans le DOM", async ({ page }) => {
+  await openCommandes(page);
+  expect(await shownHeaders(page)).toEqual(DESKTOP_COLS);
+  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("7/24");
+  // masquées à l'écran mais présentes (recherche, tri et exports les voient)
+  expect(await page.locator("#tbody-commande > tr:first-child > td").count()).toBe(24);
+  await expect(page.locator("#tbody-commande > tr:first-child > td", { hasText: "Ciment" })).toBeHidden();
+  await page.fill("#search-commande", "ciment"); // la recherche porte aussi sur les colonnes masquées
+  await expect(page.locator("#search-commande-count")).toContainText("3");
+});
+
+test("bouton « Colonnes » : choix mémorisé, retour aux colonnes par défaut", async ({ page }) => {
+  await openCommandes(page);
+  await page.click("#tab-commande .col-tools__btn");
+  await expect(page.locator("#col-popover")).toBeVisible();
+  await expect(page.locator("#col-popover input[data-col-id]")).toHaveCount(24);
+
+  const row = (label: string) => page.locator("#col-popover .col-popover__item", { hasText: label });
+  await row("Marchandise").locator("input").check();
+  await row("Montant").locator("input").uncheck();
+  expect(await shownHeaders(page)).toEqual(
+    ["Statut", "N° Commande", "Date commande", "CLIENT", "Lieu chargement", "Lieu livraison", "Marchandise"],
+  );
+  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("7/24");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#col-popover")).toBeHidden();
+
+  await reopenCommandes(page); // survit au rechargement de la page
+  const after = await shownHeaders(page);
+  expect(after).toContain("Marchandise");
+  expect(after).not.toContain("Montant");
+
+  await page.click("#tab-commande .col-tools__btn");
+  await page.getByRole("button", { name: "Par défaut" }).click();
+  expect(await shownHeaders(page)).toEqual(DESKTOP_COLS);
+  await page.getByRole("button", { name: "Tout afficher" }).click();
+  expect((await shownHeaders(page)).length).toBe(24);
+  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("24/24");
+});
+
+test("garde-fou : impossible de masquer toutes les colonnes", async ({ page }) => {
+  await openCommandes(page);
+  await page.click("#tab-commande .col-tools__btn");
+  const boxes = page.locator("#col-popover input[data-col-id]");
+  const n = await boxes.count();
+  for (let i = 0; i < n; i++) {
+    if (await boxes.nth(i).isChecked()) await boxes.nth(i).uncheck({ force: true }).catch(() => {});
+  }
+  expect((await shownHeaders(page)).length).toBe(1);
+  await expect(page.locator('.app-toast--warning')).toContainText("au moins une colonne");
+});
+
+test("export CSV : cases à cocher, présélection = colonnes affichées", async ({ page }) => {
+  await openCommandes(page);
+  await page.click("#btn-commande-csv");
+  await expect(page.locator("#modal-pdf-fields")).toBeVisible();
+  await expect(page.locator("#modal-pdf-fields-title")).toContainText("CSV");
+  await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(7);
+  await expect(page.locator("#btn-pdf-fields-confirm")).toHaveText("Exporter en CSV");
+
+  await page.getByRole("button", { name: "Tout cocher" }).click();
+  await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(24);
+  await page.getByRole("button", { name: "Aucune" }).click();
+  await expect(page.locator("#btn-pdf-fields-confirm")).toBeDisabled();
+
+  await field(page, "Montant").locator("input").check();
+  await field(page, "Marchandise").locator("input").check(); // colonne masquée à l'écran : exportable
+  await field(page, "Statut").locator("input").check();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#btn-pdf-fields-confirm")]);
+  expect(dl.suggestedFilename()).toMatch(/^commandes_\d{4}-\d{2}-\d{2}\.csv$/);
+  const csv = (await fs.readFile((await dl.path())!, "utf8")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+  expect(csv[0]).toBe("Montant;Marchandise;Statut"); // ordre = ordre de sélection
+  expect(csv.length).toBe(4); // en-tête + 3 commandes
+  expect(csv[1].split(";")[1]).toBe("Ciment");
+});
+
+test("export PDF : 3 à 8 champs, pas de « Tout cocher »", async ({ page }) => {
+  await openCommandes(page);
+  await page.click("#btn-commande-pdf");
+  await expect(page.locator("#modal-pdf-fields-title")).toContainText("PDF");
+  await expect(page.getByRole("button", { name: "Tout cocher" })).toBeHidden();
+  await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(7);
+  await expect(page.locator("#pdf-fields-available input:not(:checked)").first()).toBeEnabled(); // 7 < 8
+  await field(page, "Marchandise").locator("input").check(); // 8e champ : maximum atteint
+  await expect(page.locator("#pdf-fields-available input:not(:checked)").first()).toBeDisabled();
+
+  await page.getByRole("button", { name: "Aucune" }).click();
+  await field(page, "Statut").locator("input").check();
+  await field(page, "Montant").locator("input").check();
+  await expect(page.locator("#btn-pdf-fields-confirm")).toBeDisabled(); // 2 < 3
+  await field(page, "Marchandise").locator("input").check();
+  await expect(page.locator("#btn-pdf-fields-confirm")).toBeEnabled();
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.click("#btn-pdf-fields-confirm")]);
+  expect(dl.suggestedFilename()).toMatch(/\.pdf$/);
+});
+
+test("tablette : 6 colonnes prioritaires", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1100 });
+  await openCommandes(page);
+  expect(await shownHeaders(page)).toEqual(["Statut", "N° Commande", "Date commande", "CLIENT", "Montant", "Lieu chargement"]);
+});
+
+test("mobile : 4 colonnes en cartes, détail complet au toucher", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCommandes(page);
+  expect(await shownHeaders(page)).toEqual(["Statut", "N° Commande", "CLIENT", "Montant"]);
+
+  const table = page.locator("table[data-cols='commande']");
+  await expect(table).toHaveAttribute("data-cards", "1");
+  const row = page.locator("#tbody-commande > tr").first();
+  expect(await row.evaluate((e) => getComputedStyle(e).display)).toBe("grid");
+  expect(await page.locator("table[data-cols='commande'] > thead").evaluate((e) => getComputedStyle(e).display)).toBe("none");
+  // libellé affiché devant chaque valeur (hors 1re cellule = titre de la carte)
+  expect(await row.locator("td").nth(1).evaluate((e) => getComputedStyle(e, "::before").content)).toBe('"N° Commande"');
+  expect(await row.locator("td").nth(1).evaluate((e) => e.getBoundingClientRect().width)).toBeLessThan(390);
+  // pas de défilement horizontal de la page
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+
+  await row.locator("td").nth(1).click();
+  const drawer = page.locator("#row-drawer");
+  await expect(drawer).toHaveClass(/offcanvas-bottom/);
+  await expect(drawer).toBeVisible();
+  await expect(drawer.locator("dt", { hasText: "Marchandise" })).toBeVisible(); // champ masqué dans la carte
+  await expect(drawer.locator(".row-drawer__item", { hasText: "Marchandise" })).toContainText("Ciment");
+  expect(await drawer.locator(".row-drawer__item").count()).toBe(24);
+  await expect(page.locator("#row-drawer-title")).toHaveText("CMD-0001"); // la référence, pas le statut
+  await expect(drawer.locator(".row-drawer__sep")).toHaveText("Autres informations");
+  // carte mobile : la référence en tête
+  expect(await row.locator("td[data-title]").textContent()).toBe("CMD-0001");
+  await drawer.getByRole("button", { name: "Fermer" }).click();
+  await expect(drawer).toBeHidden();
+});
+
+test("ordinateur : un clic sur une ligne ouvre le panneau de détail à droite", async ({ page }) => {
+  await openCommandes(page);
+  await page.locator("#tbody-commande > tr").nth(1).locator("td").nth(1).click();
+  await expect(page.locator("#row-drawer")).toHaveClass(/offcanvas-end/);
+  await expect(page.locator("#row-drawer")).toBeVisible();
+  await expect(page.locator("#row-drawer")).toHaveClass(/show/);
+  await expect(page.locator("#row-drawer")).not.toHaveClass(/showing/); // fin de l'animation
+  await expect(page.locator("#row-drawer-title")).not.toHaveText("");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#row-drawer")).toBeHidden();
+  // lignes à dépliage (Facturation…) : comportement existant préservé
+  await page.evaluate(() => document.querySelector("#tbody-commande > tr")!.classList.add("row-clickable"));
+  await page.locator("#tbody-commande > tr").first().locator("td").nth(1).click();
+  await page.waitForTimeout(400);
+  await expect(page.locator("#row-drawer")).toBeHidden();
+});
+
+test("densité compacte mémorisée", async ({ page }) => {
+  await openCommandes(page);
+  const pad = () => page.locator("#tbody-commande > tr:first-child > td:visible").first().evaluate((e) => getComputedStyle(e).paddingTop);
+  const normal = await pad();
+  await page.click("#tab-commande .col-tools__btn");
+  await page.getByRole("button", { name: "Compact" }).click();
+  await expect(page.locator("body")).toHaveClass(/density-compact/);
+  expect(await pad()).toBe("5px");
+  expect(await pad()).not.toBe(normal);
+  await reopenCommandes(page);
+  await expect(page.locator("body")).toHaveClass(/density-compact/);
+});
+
+test("lignes par page : 25 / 50 / 100, choix mémorisé", async ({ page }) => {
+  await openCommandes(page, 60);
+  await expect(page.locator("#tbody-commande > tr")).toHaveCount(60);
+  const select = page.locator("#pagination-commande .stat-pagination__select");
+  await expect(select).toBeVisible();
+  await select.selectOption("25");
+  await expect(page.locator("#tbody-commande > tr")).toHaveCount(25);
+  await expect(page.locator("#pagination-commande")).toContainText("Page 1 / 3");
+  await reopenCommandes(page, 60);
+  await expect(page.locator("#tbody-commande > tr")).toHaveCount(25); // préférence conservée
+});
+
+test("Exploitation et Statistiques : mêmes réglages de colonnes", async ({ page }) => {
+  await openApp(page);
+  await page.click('.sidebar .nav-link[data-tab="exploitation"]');
+  const veh = page.locator("#tab-exploitation .panel", { has: page.locator("#tbody-exploit-vehicules-mission") }).locator(".col-tools__btn");
+  await expect(veh).toContainText("7/9"); // 9 colonnes -> Catégorie et Assistant (les moins utiles) masquées
+  expect(await shownHeaders(page, "exploit-vehicules-mission")).not.toContain("Catégorie");
+  expect(await shownHeaders(page, "exploit-vehicules-mission")).toContain("Immatriculation");
+
+  await page.click('.sidebar .nav-link[data-tab="statistiques"]');
+  const stat = page.locator("#tab-statistiques .panel", { has: page.locator("#tbody-stat-util-vehicules") }).locator(".col-tools__btn");
+  await expect(stat).toContainText("6/6");
+  await expect(page.locator("#tab-statistiques .col-tools__btn:visible").first()).toBeVisible();
+
+  // sur mobile : 4 colonnes, les 2 moins utiles (Immatriculation, Identifiant) passent derrière « Colonnes »
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
+  await loaded(page);
+  expect(await shownHeaders(page, "stat-util-vehicules")).toEqual(["Rang", "Véhicule", "Nombre de voyages", "% d'utilisation"]);
 });

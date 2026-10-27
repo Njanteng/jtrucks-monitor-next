@@ -78,7 +78,12 @@ function exportTableCsv(tbodyId, title, searchInputId) {
 
   void searchInputId; // déjà pris en compte via getVisiblePdfRows (lignes masquées exclues)
 
-  downloadCsvRows(headers, rows, title);
+  if (!rows.length) {
+    notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
+    return;
+  }
+  // Choix des champs à exporter (cases à cocher), comme pour le PDF.
+  openCsvFieldsModal(headers, rows, title, tbodyId);
 }
 
 function initCsvExportButtons() {

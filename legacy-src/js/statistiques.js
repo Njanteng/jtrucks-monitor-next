@@ -211,7 +211,12 @@ function initStatTable(config) {
     if (btn && !btn.dataset.statBound) {
       btn.dataset.statBound = "1";
       btn.addEventListener("click", () => {
-        downloadCsvRows(config._exportHeaders || [], config._exportRows || [], title || "Statistiques");
+        const csvRows = config._exportRows || [];
+        if (!csvRows.length) {
+          notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
+          return;
+        }
+        openCsvFieldsModal(config._exportHeaders || [], csvRows, title || "Statistiques", tbodyId);
       });
     }
   }
@@ -231,7 +236,7 @@ function initStatTable(config) {
         if (periodLabel) filterParts.push(`Période : ${periodLabel}`);
         filterParts.push(state.search ? `Recherche : "${state.search}"` : "Recherche : aucune");
         filterParts.push(`${rows.length} ligne${rows.length > 1 ? "s" : ""} exportée${rows.length > 1 ? "s" : ""}`);
-        openPdfFieldsModal(config._exportHeaders || [], rows, title || "Statistiques", filterParts.join("   •   "));
+        openPdfFieldsModal(config._exportHeaders || [], rows, title || "Statistiques", filterParts.join("   •   "), tbodyId);
       });
     }
   }

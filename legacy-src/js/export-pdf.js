@@ -189,6 +189,10 @@ async function generateAndDownloadPdf(headers, rows, title, filtersLine) {
  * ══════════════════════════════════════════════════════════════════
  */
 const PdfFieldsState = {
+  format: "pdf", // "pdf" (3 à 8 champs) ou "csv" (au moins 1, sans maximum)
+  min: 3,
+  max: 8,
+  tableKey: "",
   headers: [],
   rows: [],
   title: "",
@@ -205,7 +209,7 @@ function renderPdfFieldsModalLists() {
   avail.innerHTML = PdfFieldsState.headers
     .map((h, i) => {
       const checked = PdfFieldsState.selected.includes(i);
-      const maxReached = !checked && PdfFieldsState.selected.length >= 8;
+      const maxReached = !checked && PdfFieldsState.selected.length >= PdfFieldsState.max;
       return `<label class="pdf-field-check${maxReached ? " pdf-field-check--disabled" : ""}">
         <input type="checkbox" data-field-index="${i}" ${checked ? "checked" : ""} ${maxReached ? "disabled" : ""} />
         <span>${h}</span>
@@ -229,16 +233,54 @@ function renderPdfFieldsModalLists() {
         .join("")
     : `<li class="pdf-field-selected-empty">Aucun champ sélectionné</li>`;
 
-  if (confirmBtn) confirmBtn.disabled = PdfFieldsState.selected.length < 3;
+  if (confirmBtn) confirmBtn.disabled = PdfFieldsState.selected.length < PdfFieldsState.min;
+}
+
+/** Textes de la fenêtre selon le format (PDF : 3 à 8 champs ; CSV : libre). */
+function applyFieldsModalTexts() {
+  const isCsv = PdfFieldsState.format === "csv";
+  const title = document.getElementById("modal-pdf-fields-title");
+  const hint = document.querySelector("#modal-pdf-fields .pdf-fields-hint");
+  const confirmBtn = document.getElementById("btn-pdf-fields-confirm");
+  const allBtn = document.querySelector('#modal-pdf-fields [data-fields-preset="all"]');
+  if (title) title.textContent = isCsv ? "Choisir les champs à exporter (CSV)" : "Choisir les champs à exporter (PDF, 3 à 8)";
+  if (hint) {
+    hint.textContent = isCsv
+      ? "Cochez les champs à inclure dans le fichier CSV. Ils seront exportés dans l'ordre indiqué ci-dessous ; utilisez les flèches pour le modifier."
+      : "Cochez de 3 à 8 champs : ils apparaîtront dans le PDF, dans l'ordre indiqué ci-dessous. Utilisez les flèches pour le modifier.";
+  }
+  if (confirmBtn) confirmBtn.textContent = isCsv ? "Exporter en CSV" : "Générer le PDF";
+  if (allBtn) allBtn.hidden = Number.isFinite(PdfFieldsState.max); // « Tout cocher » impossible avec un maximum (PDF)
+}
+
+/** Présélection : colonnes actuellement AFFICHÉES à l'écran (dans la limite du maximum). */
+function defaultFieldSelection(headers, tableKey, max) {
+  let idx = typeof ColumnManager !== "undefined" ? ColumnManager.visibleHeaderIndexes(tableKey, headers) : null;
+  if (!idx) idx = headers.map((_, i) => i);
+  return idx.slice(0, Number.isFinite(max) ? max : idx.length);
 }
 
 /** Ouvre la modale de sélection des champs ; 3 à 8 colonnes, dans l'ordre choisi. */
-function openPdfFieldsModal(headers, rows, title, filtersLine) {
+function openPdfFieldsModal(headers, rows, title, filtersLine, tableKey) {
+  return openFieldsModal("pdf", headers, rows, title, filtersLine, tableKey);
+}
+
+/** Export CSV : même fenêtre à cases à cocher que le PDF, sans limite de champs. */
+function openCsvFieldsModal(headers, rows, title, tableKey) {
+  return openFieldsModal("csv", headers, rows, title, "", tableKey);
+}
+
+function openFieldsModal(format, headers, rows, title, filtersLine, tableKey) {
+  PdfFieldsState.format = format;
+  PdfFieldsState.min = format === "csv" ? 1 : 3;
+  PdfFieldsState.max = format === "csv" ? Infinity : 8;
+  PdfFieldsState.tableKey = tableKey || "";
   PdfFieldsState.headers = headers;
   PdfFieldsState.rows = rows;
   PdfFieldsState.title = title;
   PdfFieldsState.filtersLine = filtersLine;
-  PdfFieldsState.selected = headers.slice(0, Math.min(5, headers.length)).map((_, i) => i);
+  PdfFieldsState.selected = defaultFieldSelection(headers, tableKey, PdfFieldsState.max);
+  applyFieldsModalTexts();
   renderPdfFieldsModalLists();
 
   const modalEl = document.getElementById("modal-pdf-fields");
@@ -284,7 +326,7 @@ function initPdfFieldsModal() {
     if (!input) return;
     const idx = Number(input.dataset.fieldIndex);
     if (input.checked) {
-      if (PdfFieldsState.selected.length >= 8) {
+      if (PdfFieldsState.selected.length >= PdfFieldsState.max) {
         input.checked = false;
         return;
       }
@@ -292,6 +334,20 @@ function initPdfFieldsModal() {
     } else {
       PdfFieldsState.selected = PdfFieldsState.selected.filter((i) => i !== idx);
     }
+    renderPdfFieldsModalLists();
+  });
+
+  modalEl?.addEventListener("click", (e) => {
+    const preset = e.target.closest("[data-fields-preset]");
+    if (!preset) return;
+    const all = PdfFieldsState.headers.map((_, i) => i);
+    const max = PdfFieldsState.max;
+    PdfFieldsState.selected =
+      preset.dataset.fieldsPreset === "all"
+        ? all
+        : preset.dataset.fieldsPreset === "none"
+        ? []
+        : defaultFieldSelection(PdfFieldsState.headers, PdfFieldsState.tableKey, max);
     renderPdfFieldsModalLists();
   });
 
@@ -317,8 +373,13 @@ function initPdfFieldsModal() {
   });
 
   confirmBtn.addEventListener("click", async () => {
-    if (PdfFieldsState.selected.length < 3) {
-      notify("Sélectionnez au moins 3 champs pour générer le PDF.", "warning");
+    if (PdfFieldsState.selected.length < PdfFieldsState.min) {
+      notify(
+        PdfFieldsState.format === "csv"
+          ? "Sélectionnez au moins un champ à exporter."
+          : "Sélectionnez au moins 3 champs pour générer le PDF.",
+        "warning"
+      );
       return;
     }
     const modalEl = document.getElementById("modal-pdf-fields");
@@ -327,6 +388,10 @@ function initPdfFieldsModal() {
     }
     const selectedHeaders = PdfFieldsState.selected.map((i) => PdfFieldsState.headers[i]);
     const selectedRows = PdfFieldsState.rows.map((row) => PdfFieldsState.selected.map((i) => row[i]));
+    if (PdfFieldsState.format === "csv") {
+      downloadCsvRows(selectedHeaders, selectedRows, PdfFieldsState.title);
+      return;
+    }
     await generateAndDownloadPdf(selectedHeaders, selectedRows, PdfFieldsState.title, PdfFieldsState.filtersLine);
   });
 }
@@ -365,7 +430,7 @@ function exportTablePdf(tbodyId, title, searchInputId) {
   filterParts.push(`${rows.length} ligne${rows.length > 1 ? "s" : ""} exportée${rows.length > 1 ? "s" : ""}`);
   const filtersLine = filterParts.join("   •   ");
 
-  openPdfFieldsModal(headers, rows, title, filtersLine);
+  openPdfFieldsModal(headers, rows, title, filtersLine, tbodyId);
 }
 
 function initPdfExportButtons() {

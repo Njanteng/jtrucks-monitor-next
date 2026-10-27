@@ -14,6 +14,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initModals();
   initFleetMap();
   initLoadingUI();
+  ColumnManager.init(); // colonnes prioritaires, cartes mobiles, détail de ligne
 
   switchTab(ViewState.initialTab(), { silent: true });
   ViewState.applyRestoredPeriod();

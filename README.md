@@ -38,10 +38,11 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 
 | Fichier | Rôle |
 |---|---|
-| `loading.js` | Skeleton (1er chargement), données grisées (rechargements), barre de progression, **statut de la barre latérale** (Chargement… / Actualisation… / Mis à jour à HH:MM / Données partielles / Échec), bandeau « données partielles » avec Réessayer, rafraîchissement automatique toutes les 5 min (`AUTO_REFRESH_MS`, en pause onglet masqué) |
-| `api/formsolution.js` | Chargement des vues : échecs partiels signalés (sections concernées), échec total = vraie erreur ; **cache par période** (5 min) : revenir sur une période déjà chargée est instantané ; « Actualiser » et l'auto-refresh forcent le rechargement |
+| `loading.js` | Skeleton (1er chargement), données grisées (rechargements), barre de progression, **statut de la barre latérale** (Chargement… / Actualisation… / Mis à jour à HH:MM / Données partielles / Échec), bandeau « données partielles » avec Réessayer, **pas de rafraîchissement automatique** (rechargement au changement de période et via « Actualiser ») |
+| `api/formsolution.js` | Chargement des vues : échecs partiels signalés (sections concernées), échec total = vraie erreur ; **cache par période** (5 min) : revenir sur une période déjà chargée est instantané ; « Actualiser » force le rechargement |
 | `state.js` | Onglet et période dans l'URL (`#tab=statistiques&p=Hier`), bouton précédent/suivant, période et menu replié mémorisés (localStorage) |
 | `toast.js` | Notifications (remplacent les `alert()`), classes `app-toast*` (Bootstrap a déjà une `.toast` masquée) |
+| `columns.js` | **Tableaux** : colonnes prioritaires par tableau (8 sur grand écran, 7 sur ordinateur, 6 sur tablette, 4 sur mobile), bouton « Colonnes » (choix mémorisé par tableau), densité confortable/compact, 1re colonne figée, cartes sous 768 px, clic sur une ligne = panneau avec tous les champs, taille de page 25/50/100 |
 | `ux.js` | Délai de frappe (200 ms) sur les recherches/filtres, bouton occupé pendant la génération d'un PDF, lien d'évitement, touche Échap |
 
 Le CSS correspondant est à la fin de `public/assets/css/components.css`. Tout respecte le mode sombre et « réduire les animations ».
@@ -51,6 +52,13 @@ Le CSS correspondant est à la fin de `public/assets/css/components.css`. Tout r
 - **Date de la période** : un seul bloc dans la barre supérieure, à gauche du sélecteur de période (masqué sur mobile).
 - **Actualiser** : icône ⟳ dans la pastille de statut en bas de la barre latérale (elle tourne pendant tout chargement). Reste visible quand le menu est replié.
 - **Garde d'accès** : un petit script dans le `<head>` (`app/(dashboard)/layout.tsx`, `app/(auth)/layout.tsx`) masque la page et redirige *avant* le premier rendu, sans attendre les scripts de l'application.
+
+## Tableaux : colonnes prioritaires et exports
+
+- Les colonnes par défaut de chaque tableau sont définies dans `PRIORITIES` (`legacy-src/js/columns.js`) : liste **ordonnée** de motifs (par libellé ou nom de champ) ; l'ordre = priorité, les 4 premiers restent affichés sur mobile. Un motif sans correspondance est ignoré ; moins de 4 correspondances → on complète avec les premières colonnes. Pour changer les colonnes d'un tableau, modifier sa ligne dans `PRIORITIES` (clé = id du `<tbody>` sans `tbody-`).
+- `ColumnManager.describe()` (console du navigateur) liste, pour chaque tableau, ses colonnes et celles affichées.
+- Les colonnes masquées restent dans le DOM : recherche, tri et exports les voient.
+- **Exports CSV et PDF** : une même fenêtre à cases à cocher (présélection = colonnes affichées ; « Tout cocher » / « Colonnes affichées » / « Aucune » ; CSV sans limite, PDF de 3 à 8 champs ; l'ordre de sélection = ordre des colonnes du fichier).
 
 ## Limites connues
 

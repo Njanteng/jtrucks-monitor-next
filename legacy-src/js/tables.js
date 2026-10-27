@@ -251,17 +251,32 @@ function bindTableSearch(inputId, tbodyId, countId) {
  * pouvoir paginer une liste dynamique (Voyages) sans changer ses colonnes
  * dynamiques ni son expansion Master/Detail.
  */
-function renderPaginationNav(paginationId, page, totalPages, total, goTo) {
+function renderPaginationNav(paginationId, page, totalPages, total, goTo, sizeCtl) {
   const el = paginationId ? document.getElementById(paginationId) : null;
   if (!el) return;
+  // Choix du nombre de lignes par page (25 / 50 / 100) : proposé dès qu'il y a plus de 25 résultats.
+  let sizeHtml = "";
+  if (sizeCtl && total > ColumnManager.PAGE_SIZES[0]) {
+    const sizes = Array.from(new Set([...ColumnManager.PAGE_SIZES, sizeCtl.value])).sort((x, y) => x - y);
+    sizeHtml = `<label class="stat-pagination__size">Lignes
+      <select class="stat-pagination__select" aria-label="Lignes par page">${sizes
+        .map((n) => `<option value="${n}"${n === sizeCtl.value ? " selected" : ""}>${n}</option>`)
+        .join("")}</select></label>`;
+  }
+  const bindSize = () => {
+    const sel = el.querySelector(".stat-pagination__select");
+    if (sel) sel.addEventListener("change", () => sizeCtl.onChange(Number(sel.value)));
+  };
   if (totalPages <= 1) {
     el.innerHTML = total
-      ? `<span class="stat-pagination__count">${total} résultat${total > 1 ? "s" : ""}</span>`
+      ? `<span class="stat-pagination__count">${total} résultat${total > 1 ? "s" : ""}</span>${sizeHtml}`
       : "";
+    bindSize();
     return;
   }
   el.innerHTML = `
     <span class="stat-pagination__count">${total} résultat${total > 1 ? "s" : ""}</span>
+    ${sizeHtml}
     <div class="stat-pagination__nav">
       <button type="button" class="stat-pagination__btn" data-page="prev" ${page <= 1 ? "disabled" : ""} aria-label="Page précédente">
         <i class="bi bi-chevron-left"></i>
@@ -271,6 +286,7 @@ function renderPaginationNav(paginationId, page, totalPages, total, goTo) {
         <i class="bi bi-chevron-right"></i>
       </button>
     </div>`;
+  bindSize();
   const prevBtn = el.querySelector('[data-page="prev"]');
   const nextBtn = el.querySelector('[data-page="next"]');
   if (prevBtn) prevBtn.addEventListener("click", () => { if (page > 1) goTo(page - 1); });
@@ -533,7 +549,7 @@ function initPaginatedDynamicTable(config) {
   reg.moduleKey = moduleKey;
   reg.columns = columns || null;
   reg.forcedColumns = forcedColumns || null;
-  reg.pageSize = pageSize;
+  reg.pageSize = ColumnManager.pageSize(pageSize); // choix 25/50/100 de l'utilisateur, sinon valeur du tableau
   reg.title = title;
   // Réinitialisation à chaque re-rendu (changement de période…) : même
   // convention que la recherche globale. Tri null = ordre original.
@@ -609,7 +625,11 @@ function initPaginatedDynamicTable(config) {
   if (csvBtn && !csvBtn.dataset.pdtBound) {
     csvBtn.dataset.pdtBound = "1";
     csvBtn.addEventListener("click", () => {
-      downloadCsvRows(reg.exportHeaders, reg.exportRows, reg.title);
+      if (!reg.exportRows.length) {
+        notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
+        return;
+      }
+      openCsvFieldsModal(reg.exportHeaders, reg.exportRows, reg.title, tbodyId);
     });
   }
 
@@ -634,7 +654,7 @@ function initPaginatedDynamicTable(config) {
         filterParts.push(`Filtres colonnes : ${cfActive.map(([k, v]) => `${k}="${v}"`).join(", ")}`);
       }
       filterParts.push(`${reg.exportRows.length} ligne${reg.exportRows.length > 1 ? "s" : ""} exportée${reg.exportRows.length > 1 ? "s" : ""}`);
-      openPdfFieldsModal(reg.exportHeaders, reg.exportRows, reg.title, filterParts.join("   •   "));
+      openPdfFieldsModal(reg.exportHeaders, reg.exportRows, reg.title, filterParts.join("   •   "), tbodyId);
     });
   }
 
@@ -752,6 +772,14 @@ function initPaginatedDynamicTable(config) {
     renderPaginationNav(paginationId, reg.state.page, totalPages, total, (p) => {
       reg.state.page = p;
       renderPage();
+    }, {
+      value: reg.pageSize,
+      onChange: (n) => {
+        ColumnManager.setPageSize(n);
+        reg.pageSize = n;
+        reg.state.page = 1;
+        renderPage();
+      }
     });
 
     // Restauration du focus + curseur dans le champ de colonne en cours de
