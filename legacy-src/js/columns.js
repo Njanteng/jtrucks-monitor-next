@@ -49,6 +49,8 @@ const ColumnManager = (() => {
     guerite: [/decision|statut/, /immatriculation|vehicule/, /chauffeur/, /date sortie/, /heure sortie/, /demandeur/, /motif/, /type/],
     employes: [/^nom\b|\bnom$/, /prenom/, /fonction/, /telephone/, /matricule/, /lieu/],
     "vehicules-parc": [/immatriculation/, /statut/, /categorie/, /marque/, /modele/, /identifiant/, /chassis/],
+    // Alertes et Incidents
+    alertes: [/gravite/, /alerte/, /reference/, /depuis/, /type/, /detail/],
     // Tableau de bord, Rapports, Exploitation
     voyages: [/statut/, /numero/, /trajet/, /chauffeur/, /camion/, /depart/, /assistant/],
     explorer: [/statut/, /reference/, /application/, /montant/, /date/],
@@ -110,7 +112,8 @@ const ColumnManager = (() => {
       const fieldKey = th.dataset.pdtSort || th.dataset.sortKey || "";
       let id = norm(fieldKey || label);
       if (seen[id]) id += "#" + seen[id]++; else seen[id] = 1;
-      return { index, id, label, fieldKey, hideable: label !== "" };
+      const noExport = th.hasAttribute("data-no-export"); // ex. colonne « Actions »
+      return { index, id, label, fieldKey, hideable: label !== "" && !noExport, noExport };
     });
   }
 
@@ -473,14 +476,12 @@ const ColumnManager = (() => {
     tables[key] = t;
     mountButton(t);
 
-    let frame = 0;
+    // Appliqué tout de suite (microtâche du MutationObserver, avant l'affichage) : aucun
+    // scintillement où toutes les colonnes apparaîtraient une image avant d'être masquées.
     const refresh = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        t.cols = readColumns(t);
-        t.drawer = t.cols.filter((c) => c.hideable).length >= MIN_TABLE_COLUMNS_FOR_DRAWER;
-        apply(t);
-      });
+      t.cols = readColumns(t);
+      t.drawer = t.cols.filter((c) => c.hideable).length >= MIN_TABLE_COLUMNS_FOR_DRAWER;
+      apply(t);
     };
     // En-tête régénéré (nouvelles colonnes) ou lignes re-rendues (page, tri, recherche).
     new MutationObserver(refresh).observe(t.thead, { childList: true, subtree: true });

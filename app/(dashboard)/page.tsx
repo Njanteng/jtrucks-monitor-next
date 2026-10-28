@@ -11,7 +11,6 @@ export default function Page() {
       scripts={[
         "/vendor/bootstrap/bootstrap.bundle.min.js",
         "/vendor/chart.js/chart.umd.js",
-        "/vendor/leaflet/leaflet.js",
         getBundle("dashboard"),
       ]}
     />

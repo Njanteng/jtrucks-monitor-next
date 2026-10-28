@@ -540,27 +540,6 @@ html.dark-mode .kpi-card--facturation .kpi-card__detail { color: var(--text-mute
 }
 
 /* Point 6 — Bloc HSE (Alertes + Incidents regroupés) */
-.hse-panel .panel__body {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.hse-block + .hse-block {
-  padding-top: 16px;
-  border-top: 1px solid var(--border, #e2e8f0);
-}
-
-.hse-block__title {
-  font-family: var(--font-display);
-  font-size: 12.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-}
-
 .panel__body--flush {
   padding: 0;
 }
@@ -1528,42 +1507,9 @@ tr.row-detail .detail-table-wrap + .detail-table-wrap {
 /* ═══════════════════════════════════════
    MAP
 ═══════════════════════════════════════ */
-.map-panel {
-  position: relative;
-  overflow: hidden;
-}
 
-#fleet-map {
-  height: 360px;
-  width: 100%;
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  background: var(--background-alt);
-  z-index: 1;
-}
 
-.map-empty-overlay {
-  position: absolute;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 500;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-sm);
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  pointer-events: none;
-  white-space: nowrap;
-}
 
-.map-empty-overlay.hidden {
-  display: none;
-}
 
 .truck-marker {
   display: grid;
@@ -1866,16 +1812,7 @@ html.dark-mode .status-badge {
   filter: none;
 }
 
-/* ── Carte Leaflet ── */
-html.dark-mode .leaflet-container {
-  background-color: var(--background-alt);
-  filter: brightness(0.85) saturate(0.9);
-}
-html.dark-mode .map-empty-overlay {
-  background: rgba(30, 41, 59, 0.94);
-  color: var(--text-secondary);
-}
-
+html.dark-mode 
 /* ── Icônes & badges à fond pastel clair (sinon zones blanches résiduelles) ── */
 html.dark-mode .page-header__icon.commande {
   background: rgba(139, 92, 246, 0.18);
@@ -1935,15 +1872,8 @@ html.dark-mode ::-webkit-scrollbar-thumb:hover {
     font-size: 1.2rem;
   }
 
-  #fleet-map {
-    height: 280px;
-  }
 
-  .map-empty-overlay {
-    font-size: 11.5px;
-    padding: 6px 10px;
   }
-}
 
 /**
  * Modale "Choisir les champs à exporter" (export PDF, 5 max, ordre libre)
@@ -2626,3 +2556,81 @@ body.density-compact .data-table td { padding-top: 5px; padding-bottom: 5px; fon
     border: 0; background: transparent; box-shadow: none; max-height: none; border-radius: 0;
   }
 }
+
+
+/* ═══════════════════════════════════════════════════════════════
+   ALERTES ET INCIDENTS (onglet du menu Supervision)
+═══════════════════════════════════════════════════════════════ */
+.page-header__icon.alertes { background: var(--danger-light); color: var(--danger); }
+.kpi-card__icon.neutral { background: var(--neutral-light); color: var(--text-muted); }
+
+/* Pastille du menu */
+.nav-link { position: relative; }
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--warning);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.nav-badge[hidden] { display: none; }
+.nav-badge--danger { background: var(--danger); }
+.sidebar.collapsed .nav-badge {
+  position: absolute; top: 4px; right: 6px; min-width: 16px; padding: 0 4px; font-size: 9.5px; line-height: 16px;
+}
+
+/* Filtres */
+.alert-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 12px; }
+.alert-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.alert-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface, #fff); color: inherit;
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.alert-chip__n { padding: 0 6px; border-radius: 999px; background: rgba(100, 116, 139, 0.16); font-size: 11px; }
+.alert-chip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.alert-chip[aria-pressed="true"] .alert-chip__n { background: rgba(255, 255, 255, 0.25); }
+.alert-chip--danger[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); }
+.alert-chip--warning[aria-pressed="true"] { background: var(--warning); border-color: var(--warning); }
+.alert-filters__type { width: auto; min-width: 190px; max-width: 100%; font-size: 13px; }
+.alert-filters__seen { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
+.alert-filters .btn-link { margin-left: auto; }
+
+/* Lignes */
+.sev-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+}
+.sev-pill--danger { background: var(--danger-light); color: var(--danger); }
+.sev-pill--warning { background: var(--warning-light); color: #B45309; }
+html.dark-mode .sev-pill--warning { color: var(--warning); }
+.alert-row.is-seen { opacity: 0.55; }
+.alert-actions { white-space: nowrap; text-align: right; }
+.alert-btn {
+  width: 30px; height: 30px; margin-left: 4px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface, #fff); color: inherit; cursor: pointer;
+}
+.alert-btn:hover { background: var(--primary-light); color: var(--primary); }
+.alert-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 12px; text-align: center; color: var(--text-muted, #64748B); }
+.alert-empty i { font-size: 34px; color: var(--success); }
+.alert-empty strong { color: var(--text-primary, #0F172A); }
+@media (max-width: 767.98px) {
+  .alert-filters .btn-link { margin-left: 0; }
+  .alert-filters__type { width: 100%; }
+  .data-table[data-cards="1"] tbody > tr.alert-row > td.alert-actions { grid-column: 1 / -1; text-align: left; }
+  .data-table[data-cards="1"] tbody > tr.alert-row > td.alert-actions::before { display: none; }
+}
+
+/* Alertes : les textes longs passent à la ligne pour que les boutons d'action restent visibles */
+table[data-cols="alertes"] td { white-space: normal; max-width: 24rem; }
+table[data-cols="alertes"] td:nth-child(1),
+table[data-cols="alertes"] td:nth-child(4),
+table[data-cols="alertes"] td:nth-child(6),
+table[data-cols="alertes"] td.alert-actions { white-space: nowrap; }

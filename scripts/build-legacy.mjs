@@ -1,6 +1,6 @@
 /**
  * Prépare les ressources front "historiques" :
- *  1. copie les librairies npm (bootstrap, chart.js, leaflet, jsPDF…) dans
+ *  1. copie les librairies npm (bootstrap, chart.js, jsPDF…) dans
  *     public/vendor  -> plus aucune dépendance à un CDN externe ;
  *  2. concatène + minifie les scripts de legacy-src/js en bundles avec hash
  *     de contenu (cache longue durée) dans public/assets/dist ;
@@ -24,9 +24,6 @@ const VENDOR = [
   ["bootstrap-icons/font/bootstrap-icons.min.css", "bootstrap-icons/bootstrap-icons.min.css"],
   ["bootstrap-icons/font/fonts", "bootstrap-icons/fonts"],
   ["chart.js/dist/chart.umd.js", "chart.js/chart.umd.js"],
-  ["leaflet/dist/leaflet.css", "leaflet/leaflet.css"],
-  ["leaflet/dist/leaflet.js", "leaflet/leaflet.js"],
-  ["leaflet/dist/images", "leaflet/images"],
   ["jspdf/dist/jspdf.umd.min.js", "jspdf/jspdf.umd.min.js"],
   ["jspdf-autotable/dist/jspdf.plugin.autotable.min.js", "jspdf-autotable/jspdf.plugin.autotable.min.js"],
 ];
@@ -43,9 +40,9 @@ for (const [from, to] of VENDOR) {
 const BUNDLES = {
   dashboard: [
     "lazy-libs.js", "api/session.js", "auth.js", "period.js", "formatters.js",
-    "api/formsolution.js", "metrics.js", "charts.js", "map.js", "tables.js",
+    "api/formsolution.js", "metrics.js", "charts.js", "tables.js",
     "export-pdf.js", "export-csv.js", "statistiques.js", "navigation.js",
-    "dashboard.js", "apps.js", "export-pdf-facturation.js", "exploitation.js",
+    "dashboard.js", "apps.js", "export-pdf-facturation.js", "exploitation.js", "alerts.js",
     "modals.js", "toast.js", "state.js", "columns.js", "ux.js", "loading.js", "app.js",
   ],
   login: ["api/session.js", "auth.js", "login-page.js"],

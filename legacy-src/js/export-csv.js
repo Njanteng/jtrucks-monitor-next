@@ -73,7 +73,7 @@ function exportTableCsv(tbodyId, title, searchInputId) {
 
   const headers = getPdfTableHeaders(table);
   const rows = getVisiblePdfRows(tbody).map((tr) =>
-    Array.from(tr.querySelectorAll("td")).map((td) => td.textContent.trim())
+    getPdfExportCells(table, tr).map((td) => td.textContent.trim())
   );
 
   void searchInputId; // déjà pris en compte via getVisiblePdfRows (lignes masquées exclues)

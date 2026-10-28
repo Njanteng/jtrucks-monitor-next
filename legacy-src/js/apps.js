@@ -42,9 +42,6 @@ function initApps() {
 }
 
 function onTabChange(tabId) {
-  if (tabId === "dashboard" && typeof refreshFleetMap === "function") {
-    refreshFleetMap();
-  }
 }
 
 /* ───────── Statistiques ───────── */

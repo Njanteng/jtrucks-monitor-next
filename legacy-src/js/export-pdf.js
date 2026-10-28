@@ -34,7 +34,19 @@ function getVisiblePdfRows(tbody) {
  * DOM), contrairement à `table.querySelectorAll("thead th")` qui remontait
  * à tort les en-têtes des sous-tableaux (Actions DECARG, Motifs…). */
 function getPdfTableHeaders(table) {
-  return Array.from(table.tHead ? table.tHead.querySelectorAll("th") : []).map((th) => th.textContent.trim());
+  // Colonnes marquées data-no-export (ex. colonne « Actions » à boutons) : jamais exportées.
+  return Array.from(table.tHead ? table.tHead.querySelectorAll("th") : [])
+    .filter((th) => !th.hasAttribute("data-no-export"))
+    .map((th) => th.textContent.trim());
+}
+
+/** Cellules d'une ligne à exporter (mêmes colonnes que getPdfTableHeaders). */
+function getPdfExportCells(table, tr) {
+  const skip = new Set();
+  Array.from(table.tHead ? table.tHead.querySelectorAll("th") : []).forEach((th, i) => {
+    if (th.hasAttribute("data-no-export")) skip.add(i);
+  });
+  return Array.from(tr.querySelectorAll("td")).filter((_, i) => !skip.has(i));
 }
 
 /**
@@ -410,7 +422,7 @@ function exportTablePdf(tbodyId, title, searchInputId) {
 
   const headers = getPdfTableHeaders(table);
   const rows = getVisiblePdfRows(tbody).map((tr) =>
-    Array.from(tr.querySelectorAll("td")).map((td) => formatPdfNumber(td.textContent.trim()))
+    getPdfExportCells(table, tr).map((td) => formatPdfNumber(td.textContent.trim()))
   );
 
   if (!rows.length) {

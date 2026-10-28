@@ -19,6 +19,7 @@
           <a href="#" class="nav-link" data-tab="statistiques"><i class="bi bi-bar-chart-line"></i><span>Statistiques</span></a>
           <a href="#" class="nav-link" data-tab="rapports"><i class="bi bi-file-earmark-text"></i><span>Rapports</span></a>
           <a href="#" class="nav-link" data-tab="exploitation"><i class="bi bi-truck"></i><span>Exploitation</span></a>
+          <a href="#" class="nav-link" data-tab="alertes"><i class="bi bi-shield-exclamation"></i><span>Alertes et Incidents</span><span class="nav-badge" id="alerts-nav-badge" hidden></span></a>
         </div>
         <div class="sidebar__section">
           <span class="sidebar__section-label">Applications</span>
@@ -233,9 +234,9 @@
             <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-flux"></canvas></div></div>
           </div>
 
-          <!-- Activité + HSE (Point 6 : Alertes et Incidents regroupés dans un seul bloc HSE) -->
+          <!-- Activité récente (le bloc QHSE est devenu l'onglet « Alertes et Incidents ») -->
           <div class="row g-3">
-            <div class="col-lg-6">
+            <div class="col-12">
               <div class="panel">
                 <div class="panel__header">
                   <div>
@@ -246,49 +247,7 @@
                 <div class="panel__body"><div class="timeline custom-scroll" id="activity-timeline"></div></div>
               </div>
             </div>
-            <div class="col-lg-6">
-              <div class="panel hse-panel">
-                <div class="panel__header">
-                  <div>
-                    <div class="panel__title"><i class="bi bi-shield-exclamation"></i> QHSE</div>
-                    <div class="panel__subtitle">Alertes &amp; Incidents</div>
-                  </div>
-                </div>
-                <div class="panel__body">
-                  <div class="hse-block">
-                    <div class="hse-block__title">Alertes</div>
-                    <div class="alert-list custom-scroll" id="alert-list"></div>
-                  </div>
-                  <!-- <div class="hse-block">
-                    <div class="hse-block__title">Incidents</div>
-                    <div class="incident-filters">
-                      <button type="button" class="active" data-filter="all">Tous</button>
-                      <button type="button" data-filter="critique">Critique</button>
-                      <button type="button" data-filter="modere">Modéré</button>
-                    </div>
-                    <div id="incident-list"></div>
-                  </div> -->
-                </div>
-              </div>
-            </div>
           </div>
-
-          <!-- Carte Leaflet -->
-          <div class="panel map-panel">
-            <div class="panel__header">
-              <div>
-                <div class="panel__title">Localisation de la flotte</div>
-                <div class="panel__subtitle">Positions GPS des véhicules</div>
-              </div>
-            </div>
-            <div class="panel__body panel__body--flush" style="position:relative">
-              <div id="fleet-map"></div>
-              <div class="map-empty-overlay hidden" id="map-empty-overlay">
-                <i class="bi bi-geo-alt"></i> Positions GPS non disponibles
-              </div>
-            </div>
-          </div>
-
           <!-- Derniers voyages -->
           <div class="panel">
             <div class="panel__header">
@@ -819,6 +778,82 @@
             </div>
           </div>
         </section>
+
+        <!-- ════ ONGLET ALERTES ET INCIDENTS ════ -->
+        <section class="tab-panel" id="tab-alertes" hidden>
+          <div class="page-header">
+            <div class="d-flex align-items-start gap-3">
+              <div class="page-header__icon alertes"><i class="bi bi-shield-exclamation"></i></div>
+              <div>
+                <h1>Alertes et Incidents</h1>
+                <p class="page-header__sub">Anomalies détectées automatiquement à partir des données FormSolution</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-grid kpi-grid--3" id="kpi-alertes">
+            <div class="kpi-card">
+              <div class="kpi-card__icon danger"><i class="bi bi-exclamation-octagon-fill"></i></div>
+              <div class="kpi-card__body"><div class="kpi-card__value" id="alertes-kpi-danger">0</div><div class="kpi-card__label">Critiques</div></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-card__icon warning"><i class="bi bi-exclamation-triangle-fill"></i></div>
+              <div class="kpi-card__body"><div class="kpi-card__value" id="alertes-kpi-warning">0</div><div class="kpi-card__label">Avertissements</div></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-card__icon neutral"><i class="bi bi-eye"></i></div>
+              <div class="kpi-card__body"><div class="kpi-card__value" id="alertes-kpi-seen">0</div><div class="kpi-card__label">Déjà vues</div></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Alertes en cours</div>
+                <div class="panel__subtitle" id="alertes-scope"></div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh btn-export-csv" id="btn-alertes-csv" data-csv-table="tbody-alertes" data-csv-title="Alertes et incidents" data-csv-search="search-alertes">
+                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
+                </button>
+                <button type="button" class="btn-refresh btn-export-pdf" id="btn-alertes-pdf" data-pdf-table="tbody-alertes" data-pdf-title="Alertes et incidents" data-pdf-search="search-alertes">
+                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
+                </button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <div class="alert-filters">
+                <div class="alert-chips" role="group" aria-label="Filtrer par gravité">
+                  <button type="button" class="alert-chip" data-alert-sev="all" aria-pressed="true">Toutes <span class="alert-chip__n">0</span></button>
+                  <button type="button" class="alert-chip alert-chip--danger" data-alert-sev="danger" aria-pressed="false">Critiques <span class="alert-chip__n">0</span></button>
+                  <button type="button" class="alert-chip alert-chip--warning" data-alert-sev="warning" aria-pressed="false">Avertissements <span class="alert-chip__n">0</span></button>
+                </div>
+                <select id="alertes-type" class="form-select alert-filters__type" aria-label="Filtrer par type"></select>
+                <label class="alert-filters__seen"><input type="checkbox" id="alertes-show-seen" /> Afficher les alertes vues</label>
+                <button type="button" class="btn-link" id="alertes-mark-all">Tout marquer comme vu</button>
+              </div>
+              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-alertes" placeholder="Rechercher une alerte…" aria-label="Rechercher une alerte" /></div>
+              <div class="search-result-count" id="search-alertes-count"></div>
+              <div class="data-table-wrap data-table-wrap--scroll">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Gravité</th>
+                      <th>Type</th>
+                      <th>Alerte</th>
+                      <th>Référence</th>
+                      <th>Détail</th>
+                      <th>Depuis</th>
+                      <th data-no-export aria-label="Actions"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbody-alertes"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
 
         <!-- ════ ONGLET FACTURATION ════ -->
         <section class="tab-panel" id="tab-facturation" hidden>

@@ -31,7 +31,7 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 | `app/api/contact` | Formulaire de contact → e-mail (Resend), champ piège anti-robots, limite 5/h/IP |
 | `legacy/*.html` | Markup d'origine des pages |
 | `legacy-src/js/*` | Scripts d'origine du dashboard ; `scripts/build-legacy.mjs` les concatène et les minifie (hash) dans `public/assets/dist` |
-| `public/vendor` (généré) | Bootstrap, Chart.js, Leaflet, jsPDF… copiés depuis npm : plus de CDN, versions épinglées |
+| `public/vendor` (généré) | Bootstrap, Chart.js, jsPDF… copiés depuis npm : plus de CDN, versions épinglées |
 | `next.config.mjs` | En-têtes de sécurité (CSP, HSTS, X-Frame-Options…), cache longue durée des fichiers versionnés |
 
 ## Expérience utilisateur (`legacy-src/js/`)
@@ -52,6 +52,24 @@ Le CSS correspondant est à la fin de `public/assets/css/components.css`. Tout r
 - **Date de la période** : un seul bloc dans la barre supérieure, à gauche du sélecteur de période (masqué sur mobile).
 - **Actualiser** : icône ⟳ dans la pastille de statut en bas de la barre latérale (elle tourne pendant tout chargement). Reste visible quand le menu est replié.
 - **Garde d'accès** : un petit script dans le `<head>` (`app/(dashboard)/layout.tsx`, `app/(auth)/layout.tsx`) masque la page et redirige *avant* le premier rendu, sans attendre les scripts de l'application.
+
+## Alertes et Incidents (`legacy-src/js/alerts.js`)
+
+Onglet du menu Supervision (après Exploitation), avec pastille du nombre d'alertes à traiter. Les alertes sont **calculées** à partir des données FormSolution déjà chargées (aucune source d'incidents n'existe côté FormSolution) et recalculées à chaque chargement.
+
+| Règle | Source | Avertissement | Critique |
+|---|---|---|---|
+| Voyage sans retour | voyages en cours (temps réel) | ≥ 48 h | ≥ 96 h |
+| Voyage terminé non facturé | voyages + factures | ≥ 7 j | ≥ 30 j |
+| Facture non payée | toutes les factures | ≥ 30 j | ≥ 60 j |
+| Facture refusée | toutes les factures | — | toujours |
+| Opération de caisse validée non exécutée | période | ≥ 2 j | ≥ 5 j |
+| Opération de caisse rejetée | période | toujours | — |
+| Commande rejetée / à corriger | période | toujours | — |
+| Sortie refusée à la guérite | période | toujours | — |
+| Disponibilité des véhicules / chauffeurs (parc ≥ 5) | exploitation | ≤ 30 % | ≤ 15 % |
+
+Les seuils se règlent dans `ALERT_THRESHOLDS` (haut de `alerts.js`). Chaque règle est isolée : une donnée inattendue n'empêche pas les autres. Les alertes « vues » sont mémorisées sur l'appareil pendant 30 jours.
 
 ## Tableaux : colonnes prioritaires et exports
 

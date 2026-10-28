@@ -17,7 +17,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
         <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet" />
         <link href="/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet" />
-        <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
         <link rel="stylesheet" href="/assets/css/variables.css" />
         <link rel="stylesheet" href="/assets/css/base.css" />
         <link rel="stylesheet" href="/assets/css/layout.css" />

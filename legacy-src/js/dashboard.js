@@ -5,7 +5,6 @@
 
 function initDashboard() {
   initAppChips();
-  initIncidentFilters();
   initAppSummaryCards();
   const exploitationCard = document.getElementById("big-card-exploit");
   exploitationCard?.addEventListener("click", () => switchTab("exploitation"));
@@ -25,12 +24,9 @@ function renderDashboardFromStore() {
   renderBigCards();
   renderAppSummaryCards();
   renderDashboardCharts();
-  renderAlertsFromStore();
   renderActivityFromStore();
-  renderIncidentsFromStore("all");
   renderVoyagesTableFromStore();
   // Carte : aucune position GPS dans les vues → overlay vide
-  if (typeof renderFleetMarkers === "function") renderFleetMarkers();
 }
 
 /**
@@ -365,29 +361,6 @@ function renderDashboardCharts() {
 
 }
 
-function renderAlertsFromStore() {
-  const list = document.getElementById("alert-list");
-  if (!list) return;
-  const alerts = buildAlerts();
-  if (!alerts.length) {
-    // TODO : pas de vue "alertes/incidents" FormSolution dédiée
-    list.innerHTML = `<div class="empty-state"><i class="bi bi-bell"></i><p>Aucune alerte dérivée pour la période</p></div>`;
-    return;
-  }
-  list.innerHTML = alerts
-    .map(
-      (a) => `
-    <div class="alert-item">
-      <div class="alert-item__icon ${a.severity}"><i class="bi ${a.icon}"></i></div>
-      <div>
-        <div class="alert-item__title">${a.title}</div>
-        <div class="alert-item__meta">${a.meta}</div>
-      </div>
-    </div>`
-    )
-    .join("");
-}
-
 function renderActivityFromStore() {
   const tl = document.getElementById("activity-timeline");
   if (!tl) return;
@@ -406,49 +379,6 @@ function renderActivityFromStore() {
     </div>`
     )
     .join("");
-}
-
-/**
- * Point 5 — Section Incidents.
- * La section (et son code) est conservée telle quelle, mais reste
- * volontairement vide : les incidents seront développés plus tard.
- * `filter` est conservé en paramètre pour ne pas casser les appels
- * existants (filtres de la section), mais n'a plus d'effet.
- */
-function renderIncidentsFromStore(filter) {
-  void filter;
-  const wrap = document.getElementById("incident-list");
-  if (!wrap) return;
-  wrap.innerHTML = `<div class="empty-state"><i class="bi bi-shield-check"></i><p>Aucun incident</p></div>`;
-}
-
-function computeIncidents() {
-  return buildAlerts(12).map((a) => {
-    const niveau =
-      a.severity === "danger" ? "critique" :
-      a.severity === "warning" ? "modere" : "info";
-    const parts = String(a.meta || "").split("·").map((x) => x.trim());
-    return {
-      niveau,
-      titre: a.title || "Incident",
-      description: a.meta || "—",
-      heure: parts[1] || "—",
-      vehicule: parts[0] || "—",
-      chauffeur: "—"
-    };
-  });
-}
-
-function initIncidentFilters() {
-  document.querySelectorAll(".incident-filters button").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document
-        .querySelectorAll(".incident-filters button")
-        .forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      renderIncidentsFromStore(btn.dataset.filter);
-    });
-  });
 }
 
 function renderVoyagesTableFromStore() {

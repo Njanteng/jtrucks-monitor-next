@@ -12,8 +12,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   initApps();
   initExploitation();
   initModals();
-  initFleetMap();
   initLoadingUI();
+  initAlerts(); // onglet « Alertes et Incidents »
   ColumnManager.init(); // colonnes prioritaires, cartes mobiles, détail de ligne
 
   switchTab(ViewState.initialTab(), { silent: true });

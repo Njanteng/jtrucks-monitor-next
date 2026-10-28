@@ -1,6 +1,11 @@
 import { promises as fs } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
+// Globales de l'application, utilisées à l'intérieur de page.evaluate().
+declare const Store: any;
+declare const computeAlerts: any;
+declare const recomputeAlerts: () => void;
+
 // Chaque test utilise sa propre "IP" (x-forwarded-for) pour isoler le limiteur de débit.
 let n = 0;
 const MOCK = "http://localhost:9444/__mock";
@@ -74,7 +79,7 @@ test("login, dashboard sans violation CSP, puis déconnexion", async ({ page, co
   });
   page.on("request", (r) => {
     const u = new URL(r.url());
-    if (!["localhost", "tile.openstreetmap.org", "fonts.googleapis.com", "fonts.gstatic.com"].some((h) => u.hostname.endsWith(h)) && u.protocol.startsWith("http"))
+    if (!["localhost", "fonts.googleapis.com", "fonts.gstatic.com"].some((h) => u.hostname.endsWith(h)) && u.protocol.startsWith("http"))
       external.push(r.url());
   });
 
@@ -90,7 +95,7 @@ test("login, dashboard sans violation CSP, puis déconnexion", async ({ page, co
 
   // librairies locales chargées, jsPDF PAS encore (chargé à la demande)
   expect(await page.evaluate(() => typeof (window as any).bootstrap + typeof (window as any).Chart + typeof (window as any).L))
-    .toBe("objectfunctionobject");
+    .toBe("objectfunctionundefined"); // Leaflet (carte) supprimé
   expect(await page.evaluate(() => typeof (window as any).jspdf)).toBe("undefined");
   expect(await page.evaluate(async () => {
     const ok = await (window as any).ensurePdfLibs();
@@ -543,7 +548,7 @@ const DESKTOP_COLS = ["Statut", "N° Commande", "Date commande", "CLIENT", "Mont
 
 test("tableau Commandes : 7 colonnes prioritaires sur ordinateur, les autres restent dans le DOM", async ({ page }) => {
   await openCommandes(page);
-  expect(await shownHeaders(page)).toEqual(DESKTOP_COLS);
+  await expect.poll(() => shownHeaders(page)).toEqual(DESKTOP_COLS);
   await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("7/24");
   // masquées à l'écran mais présentes (recherche, tri et exports les voient)
   expect(await page.locator("#tbody-commande > tr:first-child > td").count()).toBe(24);
@@ -640,13 +645,13 @@ test("export PDF : 3 à 8 champs, pas de « Tout cocher »", async ({ page }) =>
 test("tablette : 6 colonnes prioritaires", async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1100 });
   await openCommandes(page);
-  expect(await shownHeaders(page)).toEqual(["Statut", "N° Commande", "Date commande", "CLIENT", "Montant", "Lieu chargement"]);
+  await expect.poll(() => shownHeaders(page)).toEqual(["Statut", "N° Commande", "Date commande", "CLIENT", "Montant", "Lieu chargement"]);
 });
 
 test("mobile : 4 colonnes en cartes, détail complet au toucher", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openCommandes(page);
-  expect(await shownHeaders(page)).toEqual(["Statut", "N° Commande", "CLIENT", "Montant"]);
+  await expect.poll(() => shownHeaders(page)).toEqual(["Statut", "N° Commande", "CLIENT", "Montant"]);
 
   const table = page.locator("table[data-cols='commande']");
   await expect(table).toHaveAttribute("data-cards", "1");
@@ -735,4 +740,220 @@ test("Exploitation et Statistiques : mêmes réglages de colonnes", async ({ pag
   await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
   await loaded(page);
   expect(await shownHeaders(page, "stat-util-vehicules")).toEqual(["Rang", "Véhicule", "Nombre de voyages", "% d'utilisation"]);
+});
+
+// ───────── Carte supprimée, bloc QHSE devenu l'onglet « Alertes et Incidents » ─────────
+
+/** Données d'alertes réalistes (mêmes champs/statuts que ceux lus par les règles métier). */
+async function seedAlertData(page: Page, extra: Record<string, unknown> = {}) {
+  await page.evaluate((extraData) => {
+    const H = 3600000, D = 86400000, now = Date.now();
+    const iso = (ms: number) => new Date(now - ms).toISOString();
+    Store.data.voyages_temps_reel = [
+      { numero_voyage: "V-100", statut: "ENREGISTRE", date_depart_effectif: iso(100 * H), vehicule_immatriculation: "LT-100-AA", chauffeur_nom: "Paul" }, // critique
+      { numero_voyage: "V-050", statut: "ENREGISTRE", date_depart_effectif: iso(50 * H), vehicule_immatriculation: "LT-050-AA", chauffeur_nom: "Marie" }, // avertissement
+      { numero_voyage: "V-010", statut: "ENREGISTRE", date_depart_effectif: iso(10 * H) }, // normal
+      { numero_voyage: "V-ANN", statut: "ANNULEE", date_depart_effectif: iso(300 * H) }, // annulé : ignoré
+      { numero_voyage: "V-FIN", statut: "TERMINE", date_depart_effectif: iso(300 * H), date_retour_effectif: iso(290 * H) }, // terminé : ignoré
+    ];
+    Store.data.factures_global = [
+      { numero_facture: "F-1", statut_paiement: "REFUSE", client_nom: "ACME", date_facture: iso(2 * D) }, // critique
+      { numero_facture: "F-2", statut_paiement: "EN ATTENTE", client_nom: "BETA", date_facture: iso(35 * D) }, // avertissement
+      { numero_facture: "F-3", statut_paiement: "EN ATTENTE", client_nom: "GAMMA", date_facture: iso(65 * D) }, // critique
+      { numero_facture: "F-4", statut_paiement: "EN ATTENTE", client_nom: "DELTA", date_facture: iso(5 * D) }, // trop récente
+      { numero_facture: "F-5", statut_paiement: "PAYE", client_nom: "EPSILON", date_facture: iso(90 * D) }, // payée
+    ];
+    Store.data.commandes = [
+      { numero_commande: "C-1", statut: "REJETEE", client_nom: "ACME", date_commande: iso(D) },
+      { numero_commande: "C-2", statut: "A_CORRIGER", client_nom: "BETA", date_commande: iso(D) },
+      { numero_commande: "C-3", statut: "VALIDE", client_nom: "GAMMA", date_commande: iso(D) },
+    ];
+    Store.data.caisse = [
+      { numero_operation: "OP-1", statut: "VALIDEE", type: "Paiement", dateOperation: iso(3 * D) }, // avertissement
+      { numero_operation: "OP-2", statut: "VALIDEE", type: "Paiement", dateOperation: iso(6 * D) }, // critique
+      { numero_operation: "OP-3", statut: "EXECUTEE", type: "Paiement", dateOperation: iso(9 * D) }, // exécutée
+      { numero_operation: "OP-4", statut: "REJETEE", type: "Versement", dateOperation: iso(D) }, // avertissement
+    ];
+    Store.data.guerite = [
+      { numero: "G-1", decision_sortie: "REFUSEE", vehicule_immatriculation: "LT-100-AA", motif: "Documents", date_sortie: iso(H) },
+      { numero: "G-2", decision_sortie: "AUTORISEE", date_sortie: iso(H) },
+    ];
+    Object.assign(Store.data, extraData);
+    recomputeAlerts();
+  }, extra);
+}
+const alertRows = (page: Page) => page.locator("#tbody-alertes > tr.alert-row");
+
+test("carte et bloc QHSE supprimés du tableau de bord ; Leaflet n'est plus chargé", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await openApp(page);
+  expect(await page.locator("#fleet-map, .map-panel, .hse-panel, #alert-list, #incident-list").count()).toBe(0);
+  await expect(page.getByText("Localisation de la flotte")).toHaveCount(0);
+  await expect(page.getByText("QHSE", { exact: true })).toHaveCount(0);
+  expect(requests.filter((u) => /leaflet|openstreetmap|tile\./i.test(u))).toEqual([]);
+  expect(await page.evaluate(() => typeof (window as any).L)).toBe("undefined");
+  await expect(page.locator("#activity-timeline").locator("xpath=ancestor::div[contains(@class,'col-12')]")).toHaveCount(1); // pleine largeur
+});
+
+test("« Alertes et Incidents » : dans Supervision, après Exploitation", async ({ page }) => {
+  await openApp(page);
+  const section = page.locator(".sidebar__section", { has: page.locator('[data-tab="exploitation"]') });
+  const links = await section.locator(".nav-link span:first-of-type").allTextContents();
+  expect(links.slice(-2)).toEqual(["Exploitation", "Alertes et Incidents"]);
+  await page.click('.sidebar .nav-link[data-tab="alertes"]');
+  await expect(page.locator("#tab-alertes")).toBeVisible();
+  expect(page.url()).toContain("tab=alertes");
+  await expect(page.locator("#tab-alertes h1")).toHaveText("Alertes et Incidents");
+  expect(await page.title()).toContain("Alertes et Incidents");
+  await expect(page.locator(".nav-link[data-tab='alertes']")).toHaveAttribute("aria-current", "page");
+  // sans alerte : état vide rassurant, pas de pastille
+  await expect(page.locator("#tbody-alertes")).toContainText("tout est en ordre");
+  await expect(page.locator("#alerts-nav-badge")).toBeHidden();
+});
+
+test("alertes calculées : gravités, tri, compteurs et pastille du menu", async ({ page }) => {
+  await openApp(page);
+  await seedAlertData(page);
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+
+  await expect(page.locator("#alertes-kpi-danger")).toHaveText("4");
+  await expect(page.locator("#alertes-kpi-warning")).toHaveText("7");
+  await expect(page.locator("#alertes-kpi-seen")).toHaveText("0");
+  await expect(alertRows(page)).toHaveCount(11);
+
+  // critiques d'abord, la plus ancienne en tête
+  const sev = await alertRows(page).locator(".sev-pill").allTextContents();
+  expect(sev.slice(0, 4).every((t) => t.includes("Critique"))).toBe(true);
+  expect(sev.slice(4).every((t) => t.includes("Avertissement"))).toBe(true);
+  await expect(alertRows(page).first()).toContainText("F-3"); // facture non payée depuis 65 j
+  await expect(alertRows(page).first()).toContainText("Facture non payée depuis 65 j");
+
+  // règles : annulé / terminé / trop récent / payé / exécuté / autorisé -> pas d'alerte
+  const text = await page.locator("#tbody-alertes").textContent();
+  for (const ignored of ["V-010", "V-ANN", "V-FIN", "F-4", "F-5", "OP-3", "C-3", "G-2"]) expect(text).not.toContain(ignored);
+  for (const expected of ["V-100", "V-050", "F-1", "F-2", "C-1", "C-2", "OP-1", "OP-2", "OP-4", "G-1"]) expect(text).toContain(expected);
+
+  const badge = page.locator("#alerts-nav-badge");
+  await expect(badge).toHaveText("11");
+  await expect(badge).toHaveClass(/nav-badge--danger/);
+});
+
+test("seuils : limites exactes (48 h / 96 h)", async ({ page }) => {
+  await openApp(page);
+  const res = await page.evaluate(() => {
+    const H = 3600000, now = Date.now();
+    const voy = (n: string, h: number) => ({ numero_voyage: n, statut: "ENREGISTRE", date_depart_effectif: new Date(now - h * H).toISOString() });
+    Store.data.voyages_temps_reel = [voy("A", 47), voy("B", 49), voy("C", 95), voy("D", 97)];
+    Store.data.factures_global = []; Store.data.commandes = []; Store.data.caisse = []; Store.data.guerite = [];
+    return computeAlerts(now).map((a: any) => `${a.ref}:${a.severity}`).sort();
+  });
+  expect(res).toEqual(["B:warning", "C:warning", "D:danger"]); // 47 h : rien ; 49 h et 95 h : avertissement ; 97 h : critique
+});
+
+test("données inattendues : une règle en échec n'empêche pas les autres", async ({ page }) => {
+  await openApp(page);
+  const n = await page.evaluate(() => {
+    Store.data.factures_global = [null, 5, { numero_facture: "X", statut_paiement: "REFUSE" }];
+    Store.data.commandes = [undefined];
+    Store.data.caisse = "pas un tableau";
+    Store.data.voyages_temps_reel = [{ numero_voyage: "Z", statut: "ENREGISTRE", date_depart_effectif: new Date(Date.now() - 200 * 3600000).toISOString() }];
+    return computeAlerts().map((a: any) => a.ref).sort();
+  });
+  expect(n).toContain("Z"); // la règle des voyages fonctionne malgré les données invalides ailleurs
+});
+
+test("filtres : gravité, type, recherche", async ({ page }) => {
+  await openApp(page);
+  await seedAlertData(page);
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+
+  await page.click('[data-alert-sev="danger"]');
+  await expect(alertRows(page)).toHaveCount(4);
+  await expect(page.locator('[data-alert-sev="all"] .alert-chip__n')).toHaveText("11");
+  await page.selectOption("#alertes-type", "facturation");
+  await expect(alertRows(page)).toHaveCount(2); // F-1 et F-3
+  await page.click('[data-alert-sev="all"]');
+  await expect(alertRows(page)).toHaveCount(3); // + F-2 (avertissement)
+  await page.selectOption("#alertes-type", "all");
+  await page.fill("#search-alertes", "op-");
+  await expect(alertRows(page)).toHaveCount(3);
+  await expect(page.locator("#search-alertes-count")).toHaveText("3 alertes");
+  await page.fill("#search-alertes", "zzz-inexistant");
+  await expect(page.locator("#tbody-alertes")).toContainText("Aucune alerte ne correspond");
+});
+
+test("alertes vues : mémorisées, exclues des compteurs, réaffichables", async ({ page }) => {
+  await openApp(page);
+  await seedAlertData(page);
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+
+  await alertRows(page).first().locator("[data-alert-seen]").click(); // F-3
+  await expect(alertRows(page)).toHaveCount(10);
+  await expect(page.locator("#alertes-kpi-danger")).toHaveText("3");
+  await expect(page.locator("#alertes-kpi-seen")).toHaveText("1");
+  await expect(page.locator("#alerts-nav-badge")).toHaveText("10");
+
+  await page.reload(); // mémorisation sur l'appareil
+  await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
+  await loaded(page);
+  await seedAlertData(page);
+  await expect(page.locator("#alertes-kpi-seen")).toHaveText("1");
+  await expect(page.locator("#alerts-nav-badge")).toHaveText("10");
+
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+  await page.check("#alertes-show-seen");
+  await expect(alertRows(page)).toHaveCount(11);
+  await expect(page.locator("tr.alert-row.is-seen")).toHaveCount(1);
+  await page.uncheck("#alertes-show-seen");
+
+  await page.click("#alertes-mark-all");
+  await expect(alertRows(page)).toHaveCount(0);
+  await expect(page.locator("#alerts-nav-badge")).toBeHidden();
+  await expect(page.locator("#alertes-kpi-seen")).toHaveText("11");
+});
+
+test("« Ouvrir » : renvoie vers l'élément concerné, déjà filtré", async ({ page }) => {
+  await openApp(page);
+  await seedAlertData(page);
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+  await page.fill("#search-alertes", "V-100");
+  await alertRows(page).first().locator("[data-alert-open]").click();
+  await expect(page.locator("#tab-voyage")).toBeVisible();
+  await expect(page.locator("#search-voyage")).toHaveValue("V-100");
+  expect(page.url()).toContain("tab=voyage");
+});
+
+test("alertes : export CSV à cases à cocher, sans la colonne Actions", async ({ page }) => {
+  await openApp(page);
+  await seedAlertData(page);
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+  await page.click("#btn-alertes-csv");
+  await expect(page.locator("#modal-pdf-fields-title")).toContainText("CSV");
+  const labels = await page.locator("#pdf-fields-available label span").allTextContents();
+  expect(labels.map((l) => l.trim())).toEqual(["Gravité", "Type", "Alerte", "Référence", "Détail", "Depuis"]); // pas d'« Actions »
+  await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(6);
+  await page.getByRole("button", { name: "Aucune" }).click();
+  await field(page, "Référence").locator("input").check();
+  await field(page, "Gravité").locator("input").check();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#btn-pdf-fields-confirm")]);
+  const csv = (await fs.readFile((await dl.path())!, "utf8")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+  expect(csv[0]).toBe("Référence;Gravité");
+  expect(csv.length).toBe(12); // en-tête + 11 alertes
+  expect(csv[1]).toBe("F-3;Critique");
+});
+
+test("mobile : alertes en cartes, détail complet au toucher", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await seedAlertData(page);
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+  await expect(page.locator("table[data-cols='alertes']")).toHaveAttribute("data-cards", "1");
+  const row = alertRows(page).first();
+  expect(await row.evaluate((e) => getComputedStyle(e).display)).toBe("grid");
+  await row.locator("td").nth(2).click();
+  const drawer = page.locator("#row-drawer");
+  await expect(drawer).toBeVisible();
+  await expect(drawer.locator("dt", { hasText: "Détail" })).toBeVisible(); // colonne masquée dans la carte
+  expect(await drawer.locator("dt", { hasText: "Actions" }).count()).toBe(0);
 });

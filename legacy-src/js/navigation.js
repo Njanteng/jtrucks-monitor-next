@@ -8,6 +8,7 @@ const TAB_LABELS = {
   statistiques: "Statistiques",
   rapports: "Rapports",
   exploitation: "Exploitation",
+  alertes: "Alertes et Incidents",
   facturation: "Facturation",
   guerite: "Guérite",
   caisse: "Caisse",
@@ -152,7 +153,6 @@ function switchTab(tabId, opts = {}) {
     el.textContent = currentPeriod;
   });
 
-  if (tabId === "dashboard") refreshFleetMap();
 
   if (typeof onTabChange === "function") onTabChange(tabId);
 

@@ -1689,42 +1689,6 @@ function formatDureeAlerte(heures) {
   return `${jours} j`;
 }
 
-/**
- * Alertes dérivées (pas de vue alerts dédiée).
- * TODO : enrichir si FormSolution expose une vue incidents.
- */
-function buildAlerts(limit = 8) {
-  const alerts = [];
-  getAllVoyages().forEach((v) => {
-    if (isVoyageEnCours(v) && !v.date_retour_effectif && !v.date_livraison_effective) {
-      const depart = v.date_depart_effectif || v.date_chargement_effectif;
-      if (depart) {
-        const ageH = (Date.now() - new Date(depart).getTime()) / 36e5;
-        if (ageH > 48) {
-          alerts.push({
-            severity: "warning",
-            icon: "bi-clock-history",
-            title: `Voyage long sans retour — ${v.reference || v.numero_voyage || ""}`,
-            meta: `${v.vehicule_immatriculation || ""} · ${formatDureeAlerte(ageH)}`
-          });
-        }
-      }
-    }
-  });
-  (Store.data.factures || []).forEach((f) => {
-    const s = (f.statut || f.workflow || "").toLowerCase();
-    if (s.includes("refus") || s.includes("reject")) {
-      alerts.push({
-        severity: "danger",
-        icon: "bi-x-octagon",
-        title: `Facture refusée — ${f.reference || f.numero_facture || ""}`,
-        meta: f.client_nom || f.client || ""
-      });
-    }
-  });
-  return alerts.slice(0, limit);
-}
-
 /* Règles uniques du module Exploitation : elles sont réutilisées par le
  * dashboard, le module, les modales et les drill-down. */
 function normalizeExploitationStatus(value) {
