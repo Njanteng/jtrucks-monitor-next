@@ -73,6 +73,9 @@ const ColumnManager = (() => {
     return shown.find((c) => IDENTITY.test(norm(c.label))) || shown[0] || null;
   }
 
+  /** Le panneau de détail est actif sur les tableaux de 4 colonnes ou plus, et sur ceux qui ont un sous-tableau. */
+  const drawerEnabled = (t) => t.drawerBase || !!t.tbody.__detailOptions;
+
   const tables = {}; // key -> { table, thead, tbody, key, cols:[{id,label,key}], pref, styleEl, btn }
   let popover = null;
   let popoverKey = null;
@@ -221,7 +224,7 @@ const ColumnManager = (() => {
           if (txt.length > 26) td.title = txt; // texte coupé par « … » : lisible au survol
         }
       });
-      if (t.drawer) {
+      if (drawerEnabled(t)) {
         if (!tr.hasAttribute("tabindex")) tr.setAttribute("tabindex", "0");
         tr.setAttribute("data-drawer", "");
       }
@@ -417,9 +420,20 @@ const ColumnManager = (() => {
     drawerEl.innerHTML = `
       <div class="offcanvas-header">
         <h5 class="offcanvas-title" id="row-drawer-title">Détail</h5>
+        <div class="row-drawer__export" role="group" aria-label="Exporter cette fiche">
+          <button type="button" class="btn-refresh" data-fiche="csv" aria-label="Exporter cette fiche en CSV" title="Exporter cette fiche (champs et détails) en CSV"><i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV</button>
+          <button type="button" class="btn-refresh" data-fiche="pdf" aria-label="Exporter cette fiche en PDF" title="Exporter cette fiche (champs et détails) en PDF"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</button>
+        </div>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Fermer"></button>
       </div>
-      <div class="offcanvas-body"><dl class="row-drawer__list"></dl></div>`;
+      <div class="offcanvas-body"><dl class="row-drawer__list"></dl><div class="row-drawer__details"></div></div>`;
+    drawerEl.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-fiche]");
+      if (!btn) return;
+      const fiche = collectFicheFromDrawer();
+      if (btn.dataset.fiche === "csv") exportFicheCsv(fiche);
+      else exportFichePdf(fiche);
+    });
     document.body.appendChild(drawerEl);
     drawerInstance = window.bootstrap ? window.bootstrap.Offcanvas.getOrCreateInstance(drawerEl) : null;
   }
@@ -441,16 +455,52 @@ const ColumnManager = (() => {
     drawerEl.querySelector(".row-drawer__list").innerHTML =
       main.map(item).join("") +
       (extra.length ? `<div class="row-drawer__sep" role="separator">Autres informations</div>` + extra.map(item).join("") : "");
+    renderDrawerDetails(tr);
     drawerEl.classList.toggle("offcanvas-bottom", isPhone());
     drawerEl.classList.toggle("offcanvas-end", !isPhone());
     drawerInstance.show();
+  }
+
+  /** Sous-tableau(x) de la ligne, construit à l'ouverture (Facturation, Caisse, Guérite, Voyage…). */
+  function renderDrawerDetails(tr) {
+    const holder = drawerEl.querySelector(".row-drawer__details");
+    holder.innerHTML = "";
+    const tbody = tr.parentElement;
+    const opts = tbody && tbody.__detailOptions;
+    const row = opts && tbody.__rows && tbody.__rows[Number(tr.dataset.rowIdx)];
+    if (!opts || !row) return;
+
+    let html = "";
+    try { html = getRowDetailHtml(opts, row); } catch (e) { console.warn("Détail indisponible :", e.message); return; }
+    const title = opts.drawerTitle || "Détails";
+    holder.innerHTML = `<details class="row-drawer__section" open>
+      <summary><span class="row-drawer__section-name">${esc(title)}</span><span class="row-drawer__count"></span></summary>
+      <div class="row-drawer__section-body">${html}</div></details>`;
+    const body = holder.querySelector(".row-drawer__section-body");
+
+    // Titre déjà porté par le sous-tableau lui-même (ex. « MOTIFS ») : pas de doublon.
+    body.querySelectorAll(".detail-title").forEach((el) => {
+      if (norm(el.textContent) === norm(title)) el.remove();
+    });
+    // Sous-tableaux à dépliage (événements -> actions) : mêmes interactions que dans la page.
+    body.querySelectorAll("tbody").forEach((tb) => { if (typeof bindMasterDetailToggle === "function") bindMasterDetailToggle(tb); });
+    // Mobile : les lignes des sous-tableaux deviennent des cartes, comme les tableaux principaux.
+    body.querySelectorAll("table.data-table").forEach((table) => {
+      const labels = Array.from(table.querySelectorAll(":scope > thead th")).map((th) => th.textContent.trim());
+      table.querySelectorAll(":scope > tbody > tr:not(.row-detail)").forEach((r) =>
+        Array.from(r.children).forEach((td, i) => { td.dataset.label = labels[i] || ""; })
+      );
+      table.dataset.cards = labels.length >= 4 ? "1" : "0";
+    });
+    const n = Array.from(body.querySelectorAll("table > tbody > tr:not(.row-detail)")).filter((r) => !r.closest(".row-detail")).length;
+    holder.querySelector(".row-drawer__count").textContent = n ? String(n) : "";
   }
 
   function onRowActivate(e) {
     const tr = e.target.closest("tbody > tr");
     if (!tr) return;
     const t = Object.values(tables).find((x) => x.tbody === tr.parentElement);
-    if (!t || !t.drawer) return;
+    if (!t || !drawerEnabled(t)) return;
     if (tr.classList.contains("row-clickable") || tr.classList.contains("row-detail")) return; // dépliage existant
     if (tr.querySelector(":scope > td > .empty-state")) return;
     if (e.type === "keydown" && !(e.key === "Enter" && e.target === tr)) return;
@@ -467,7 +517,7 @@ const ColumnManager = (() => {
     if (tables[key]) return;
     const t = {
       key, table, tbody, thead: table.tHead || table.createTHead(),
-      cols: [], visible: new Set(), pref: loadPref(key), drawer: true
+      cols: [], visible: new Set(), pref: loadPref(key), drawerBase: true
     };
     t.styleEl = document.createElement("style");
     t.styleEl.dataset.colsFor = key;
@@ -480,7 +530,7 @@ const ColumnManager = (() => {
     // scintillement où toutes les colonnes apparaîtraient une image avant d'être masquées.
     const refresh = () => {
       t.cols = readColumns(t);
-      t.drawer = t.cols.filter((c) => c.hideable).length >= MIN_TABLE_COLUMNS_FOR_DRAWER;
+      t.drawerBase = t.cols.filter((c) => c.hideable).length >= MIN_TABLE_COLUMNS_FOR_DRAWER;
       apply(t);
     };
     // En-tête régénéré (nouvelles colonnes) ou lignes re-rendues (page, tri, recherche).

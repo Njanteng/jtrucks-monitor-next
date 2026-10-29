@@ -1,0 +1,67 @@
+/* Page 404 — autonome (n'a besoin d'aucune autre feuille de style). */
+:root {
+  --nf-bg: #F4F6FA;
+  --nf-surface: #FFFFFF;
+  --nf-text: #0F172A;
+  --nf-muted: #64748B;
+  --nf-border: #E2E8F0;
+  --nf-primary: #2563EB;
+  --nf-primary-hover: #1D4ED8;
+}
+html.dark-mode {
+  --nf-bg: #0B1220;
+  --nf-surface: #111B2E;
+  --nf-text: #E5EAF3;
+  --nf-muted: #94A3B8;
+  --nf-border: #22304A;
+  --nf-primary: #3B82F6;
+  --nf-primary-hover: #60A5FA;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--nf-bg);
+  color: var(--nf-text);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+.nf-page {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.nf-card {
+  width: min(460px, 100%);
+  padding: 40px 32px;
+  text-align: center;
+  background: var(--nf-surface);
+  border: 1px solid var(--nf-border);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+}
+.nf-logo { display: block; margin: 0 auto 8px; }
+.nf-code {
+  margin: 0;
+  font-size: 72px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  color: var(--nf-primary);
+}
+.nf-title { margin: 8px 0 10px; font-size: 22px; font-weight: 700; }
+.nf-text { margin: 0 0 26px; color: var(--nf-muted); font-size: 14.5px; line-height: 1.55; }
+.nf-btn {
+  display: inline-block;
+  padding: 11px 22px;
+  border-radius: 10px;
+  background: var(--nf-primary);
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+.nf-btn:hover { background: var(--nf-primary-hover); color: #fff; }
+.nf-btn:focus-visible { outline: 2px solid var(--nf-primary); outline-offset: 3px; }

@@ -47,7 +47,7 @@ test("en-têtes de sécurité présents", async ({ request }) => {
 });
 
 test("le dashboard est protégé côté serveur", async ({ request }) => {
-  for (const path of ["/", "/index.html"]) {
+  for (const path of ["/"]) {
     const r = await request.get(path, { maxRedirects: 0 });
     expect(r.status(), path).toBe(307);
     expect(r.headers()["location"]).toContain("/login");
@@ -118,7 +118,8 @@ test("session expirée : retour au login avec message", async ({ page, context }
   await page.waitForURL("**/");
   await page.waitForFunction(() => typeof (window as any).fetchWithCookies === "function");
   await context.clearCookies({ name: "JSESSIONID" });
-  await page.evaluate(() => (window as any).fetchWithCookies("/api/rest/view/x/query").catch(() => {}));
+  // la page se redirige pendant l'appel : le contexte d'exécution est détruit, ce qui est attendu
+  await page.evaluate(() => (window as any).fetchWithCookies("/api/rest/view/x/query").catch(() => {})).catch(() => {});
   await page.waitForURL("**/login?expired=1");
   await expect(page.locator("#login-error")).toContainText("expiré");
   expect((await context.cookies()).map((c) => c.name)).not.toContain("jtm_session");
@@ -141,30 +142,6 @@ test("login : origine étrangère refusée (CSRF)", async ({ request }) => {
     data: { username: "demo", password: "demo" },
   });
   expect(r.status()).toBe(403);
-});
-
-test("contact : validation, anti-spam et erreur claire si non configuré", async ({ request, page }) => {
-  const ok = { firstname: "A", lastname: "B", email: "a@b.co", message: "Bonjour" };
-  expect((await request.post("/api/contact", { data: { ...ok, email: "pas-un-email" } })).status()).toBe(400);
-  expect((await request.post("/api/contact", { data: { ...ok, website: "http://spam" } })).status()).toBe(200); // piège
-  expect((await request.post("/api/contact", { data: ok })).status()).toBe(503); // pas de RESEND_API_KEY en test
-
-  await page.goto("/contact");
-  await page.fill("#firstname", "A");
-  await page.fill("#lastname", "B");
-  await page.fill("#email", "a@b.co");
-  await page.fill("#message", "Bonjour");
-  await page.click('.contact-form button[type="submit"]');
-  await expect(page.locator("#contact-status")).toBeVisible();
-  await expect(page.locator("#contact-status")).toContainText("échoué");
-});
-
-test("pages vitrine et anciennes URLs", async ({ page, request }) => {
-  for (const p of ["/landing-page", "/contact", "/landing-page.html", "/contact.html", "/login.html"]) {
-    expect((await request.get(p)).status(), p).toBe(200);
-  }
-  await page.goto("/landing-page");
-  expect(await page.evaluate(() => (document.querySelector('img[src*="trucks"]') as HTMLImageElement).currentSrc)).toContain("trucks.webp");
 });
 
 // ───────── Chargement : skeleton, grisé, badge, auto-refresh ─────────
@@ -615,7 +592,7 @@ test("export CSV : cases à cocher, présélection = colonnes affichées", async
   await field(page, "Marchandise").locator("input").check(); // colonne masquée à l'écran : exportable
   await field(page, "Statut").locator("input").check();
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#btn-pdf-fields-confirm")]);
-  expect(dl.suggestedFilename()).toMatch(/^commandes_\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(dl.suggestedFilename()).toMatch(/^commandes_aujourd-hui_\d{4}-\d{2}-\d{2}\.csv$/); // titre_période_date
   const csv = (await fs.readFile((await dl.path())!, "utf8")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
   expect(csv[0]).toBe("Montant;Marchandise;Statut"); // ordre = ordre de sélection
   expect(csv.length).toBe(4); // en-tête + 3 commandes
@@ -819,7 +796,7 @@ test("alertes calculées : gravités, tri, compteurs et pastille du menu", async
 
   await expect(page.locator("#alertes-kpi-danger")).toHaveText("4");
   await expect(page.locator("#alertes-kpi-warning")).toHaveText("7");
-  await expect(page.locator("#alertes-kpi-seen")).toHaveText("0");
+  await expect(page.locator("#alertes-kpi-total")).toHaveText("11");
   await expect(alertRows(page)).toHaveCount(11);
 
   // critiques d'abord, la plus ancienne en tête
@@ -883,34 +860,77 @@ test("filtres : gravité, type, recherche", async ({ page }) => {
   await expect(page.locator("#tbody-alertes")).toContainText("Aucune alerte ne correspond");
 });
 
-test("alertes vues : mémorisées, exclues des compteurs, réaffichables", async ({ page }) => {
+test("plus de marquage « vue / non vue » sur les alertes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("jtm:alerts:seen:v2", JSON.stringify({ x: Date.now() })));
   await openApp(page);
   await seedAlertData(page);
   await page.evaluate(() => (window as any).switchTab("alertes"));
-
-  await alertRows(page).first().locator("[data-alert-seen]").click(); // F-3
-  await expect(alertRows(page)).toHaveCount(10);
-  await expect(page.locator("#alertes-kpi-danger")).toHaveText("3");
-  await expect(page.locator("#alertes-kpi-seen")).toHaveText("1");
-  await expect(page.locator("#alerts-nav-badge")).toHaveText("10");
-
-  await page.reload(); // mémorisation sur l'appareil
-  await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
-  await loaded(page);
-  await seedAlertData(page);
-  await expect(page.locator("#alertes-kpi-seen")).toHaveText("1");
-  await expect(page.locator("#alerts-nav-badge")).toHaveText("10");
-
-  await page.evaluate(() => (window as any).switchTab("alertes"));
-  await page.check("#alertes-show-seen");
   await expect(alertRows(page)).toHaveCount(11);
-  await expect(page.locator("tr.alert-row.is-seen")).toHaveCount(1);
-  await page.uncheck("#alertes-show-seen");
+  expect(await page.locator("[data-alert-seen], #alertes-show-seen, #alertes-mark-all, #alertes-kpi-seen, .alert-filters__seen").count()).toBe(0);
+  await expect(page.getByText("Déjà vues")).toHaveCount(0);
+  await expect(page.getByText("marquer comme vu", { exact: false })).toHaveCount(0);
+  await expect(page.locator("tr.alert-row.is-seen")).toHaveCount(0);
+  // anciennes données locales effacées ; la pastille compte toutes les alertes
+  expect(await page.evaluate(() => localStorage.getItem("jtm:alerts:seen:v2"))).toBeNull();
+  await expect(page.locator("#alerts-nav-badge")).toHaveText("11");
+});
 
-  await page.click("#alertes-mark-all");
-  await expect(alertRows(page)).toHaveCount(0);
-  await expect(page.locator("#alerts-nav-badge")).toBeHidden();
-  await expect(page.locator("#alertes-kpi-seen")).toHaveText("11");
+test("alertes paginées comme les autres tableaux (25 / 50 / 100)", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const now = Date.now();
+    Store.data.voyages_temps_reel = Array.from({ length: 60 }, (_, i) => ({
+      numero_voyage: `V-${String(i).padStart(3, "0")}`, statut: "ENREGISTRE",
+      date_depart_effectif: new Date(now - (100 + i) * 3600000).toISOString(),
+    }));
+    Store.data.factures_global = []; Store.data.commandes = []; Store.data.caisse = []; Store.data.guerite = [];
+    recomputeAlerts();
+  });
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+  await expect(alertRows(page)).toHaveCount(25); // 25 par défaut
+  await expect(page.locator("#pagination-alertes")).toContainText("60 résultats");
+  await expect(page.locator("#pagination-alertes")).toContainText("Page 1 / 3");
+  await page.click('#pagination-alertes [data-page="next"]');
+  await expect(page.locator("#pagination-alertes")).toContainText("Page 2 / 3");
+  await expect(alertRows(page)).toHaveCount(25);
+  await page.click('#pagination-alertes [data-page="next"]');
+  await expect(alertRows(page)).toHaveCount(10);
+  await expect(page.locator('#pagination-alertes [data-page="next"]')).toBeDisabled();
+
+  await page.selectOption("#pagination-alertes .stat-pagination__select", "50"); // même choix que les autres tableaux
+  await expect(alertRows(page)).toHaveCount(50);
+  await expect(page.locator("#pagination-alertes")).toContainText("Page 1 / 2");
+  await page.fill("#search-alertes", "V-00"); // un filtre ramène à la page 1
+  await expect(alertRows(page)).toHaveCount(10);
+  await expect(page.locator("#search-alertes-count")).toHaveText("10 alertes");
+});
+
+test("alertes : l'export reprend toutes les alertes filtrées, ou la page affichée au choix", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const now = Date.now();
+    Store.data.voyages_temps_reel = Array.from({ length: 60 }, (_, i) => ({
+      numero_voyage: `V-${String(i).padStart(3, "0")}`, statut: "ENREGISTRE",
+      date_depart_effectif: new Date(now - (100 + i) * 3600000).toISOString(),
+    }));
+    Store.data.factures_global = []; Store.data.commandes = []; Store.data.caisse = []; Store.data.guerite = [];
+    recomputeAlerts();
+  });
+  await page.evaluate(() => (window as any).switchTab("alertes"));
+  await page.click("#btn-alertes-csv");
+  await expect(page.locator("#pdf-fields-scope")).toBeVisible();
+  await expect(page.locator("#pdf-fields-scope")).toContainText("Toutes les lignes (60)");
+  await expect(page.locator("#pdf-fields-scope")).toContainText("Page affichée (25)");
+  let [dl] = await Promise.all([page.waitForEvent("download"), page.click("#btn-pdf-fields-confirm")]);
+  let csv = (await fs.readFile((await dl.path())!, "utf8")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+  expect(csv.length).toBe(61); // en-tête + 60 alertes (toutes les pages)
+  expect(dl.suggestedFilename()).toMatch(/^alertes-et-incidents_\d{4}-\d{2}-\d{2}\.csv$/); // pas de période pour les alertes
+
+  await page.click("#btn-alertes-csv");
+  await page.locator("#pdf-fields-scope input[value='page']").check();
+  [dl] = await Promise.all([page.waitForEvent("download"), page.click("#btn-pdf-fields-confirm")]);
+  csv = (await fs.readFile((await dl.path())!, "utf8")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+  expect(csv.length).toBe(26); // en-tête + 25 alertes de la page affichée
 });
 
 test("« Ouvrir » : renvoie vers l'élément concerné, déjà filtré", async ({ page }) => {
@@ -956,4 +976,389 @@ test("mobile : alertes en cartes, détail complet au toucher", async ({ page }) 
   await expect(drawer).toBeVisible();
   await expect(drawer.locator("dt", { hasText: "Détail" })).toBeVisible(); // colonne masquée dans la carte
   expect(await drawer.locator("dt", { hasText: "Actions" }).count()).toBe(0);
+});
+
+// ───────── Mode sombre, fil d'ariane, séparateurs, exports de la vue, sous-tableaux, fiche ─────────
+
+const lum = (rgb: string) => {
+  const [r, g, b] = (rgb.match(/\d+(\.\d+)?/g) || ["0", "0", "0"]).slice(0, 3).map(Number);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+};
+
+/** Lignes valides (reference + montants) pour les 4 tableaux à sous-tableau. */
+async function seedDetailData(page: Page) {
+  await page.evaluate(() => {
+    const H = 3600000, now = Date.now(), iso = (ms: number) => new Date(now - ms).toISOString();
+    Store.data.factures = Store.data.factures_global = [
+      { reference: "F-100", numero_facture: "F-100", statut_paiement: "ACCEPTE", client_nom: "ACME", date_facture: iso(H), montant_ttc: 3150000, facturelignes: [
+        { designation: "Transport Douala-Yaoundé", quantite: 2, prix_unitaire: 1000000, montant: 2000000 },
+        { designation: "Manutention", quantite: 1, prix_unitaire: 1150000, montant: 1150000 } ] },
+      { reference: "F-101", numero_facture: "F-101", statut_paiement: "PAYE", client_nom: "BETA", date_facture: iso(2 * H), montant_ttc: 500000, facturelignes: [] } ];
+    Store.data.caisse = [{ reference: "OP-9", numero_operation: "OP-9", statut: "EXECUTEE", type: "Décaissement", montant: 250000, dateOperation: iso(H),
+      infos_motifs: [{ designation: "Carburant", montant: 150000 }, { designation: "Péage", montant: 100000 }] }];
+    Store.data.guerite = [{ reference: "G-9", numero: "G-9", statut: "SORTIE", vehicule_immatriculation: "LT-1", date_sortie: iso(H), decision_sortie: "AUTORISEE",
+      materiel: { vehicule: [{ nom: "Extincteur", sortie: "Oui", quantite_sortie: 1, entree: "Oui", quantite_entree: 1 }], arrimage: [{ nom: "Sangles", sortie: "Oui", quantite_sortie: 4, entree: "Non", quantite_entree: 0 }] } }];
+    Store.data.voyages_periode = Store.data.voyages_temps_reel = [{ reference: "V-900", numero_voyage: "V-900", montant_voyage: 4500000, statut: "VALIDE", date_depart_effectif: iso(H), vehicule_immatriculation: "LT-1", chauffeur_nom: "Paul", client_nom: "ACME",
+      evenements: [
+        { code: "EV1", nom: "Chargement", description: "Chargement du camion", date: iso(H), lieu: "Douala", Actions: [{ code: "ACT1", nom: "Pesée", description: "Pesée à vide" }] },
+        { code: "EV2", nom: "Livraison", description: "Livraison client", date: iso(H / 2), lieu: "Yaoundé", Actions: [] } ] }];
+    document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
+  });
+  await page.waitForTimeout(800);
+}
+const drawer = (page: Page) => page.locator("#row-drawer");
+async function openRowDetail(page: Page, tab: string, tbody: string, rowIdx = 0) {
+  await page.evaluate((t) => (window as any).switchTab(t), tab);
+  const row = page.locator(`#${tbody} > tr[data-row-idx="${rowIdx}"]`);
+  await expect(row).toBeVisible();
+  await row.locator("td").nth(1).click();
+  await expect(drawer(page)).toHaveClass(/show/);
+  await expect(drawer(page)).not.toHaveClass(/showing/);
+}
+async function readCsvDownload(page: Page, trigger: () => Promise<unknown>) {
+  const [dl] = await Promise.all([page.waitForEvent("download"), trigger()]);
+  const lines = (await fs.readFile((await dl.path())!, "utf8")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+  return { dl, lines };
+}
+
+test("panneau de détail lisible en mode sombre", async ({ page }) => {
+  await openCommandes(page);
+  await page.evaluate(() => document.documentElement.classList.add("dark-mode"));
+  await page.locator("#tbody-commande > tr").nth(1).locator("td").nth(1).click();
+  await expect(drawer(page)).toHaveClass(/show/);
+  await expect(drawer(page)).not.toHaveClass(/showing/);
+  const c = await drawer(page).evaluate((el) => ({
+    bg: getComputedStyle(el).backgroundColor,
+    title: getComputedStyle(el.querySelector("#row-drawer-title")!).color,
+    value: getComputedStyle(el.querySelector(".row-drawer__item dd")!).color,
+    close: getComputedStyle(el.querySelector(".btn-close")!).filter,
+  }));
+  expect(lum(c.bg)).toBeLessThan(80); // fond sombre (avant : blanc)
+  expect(lum(c.title)).toBeGreaterThan(170); // titre clair, lisible
+  expect(lum(c.value)).toBeGreaterThan(170);
+  expect(c.close).toContain("invert");
+  // et en mode clair : inchangé
+  await page.keyboard.press("Escape");
+  await expect(drawer(page)).toBeHidden();
+  await page.evaluate(() => document.documentElement.classList.remove("dark-mode"));
+  await page.locator("#tbody-commande > tr").nth(1).locator("td").nth(1).click();
+  await expect(drawer(page)).toHaveClass(/show/);
+  expect(lum(await drawer(page).evaluate((el) => getComputedStyle(el).backgroundColor))).toBeGreaterThan(200);
+});
+
+test("fil d'ariane supprimé de la barre du haut", async ({ page }) => {
+  await openApp(page);
+  expect(await page.locator(".breadcrumb-trail, #breadcrumb-current").count()).toBe(0);
+  await expect(page.locator(".topbar").getByText("JTrucks Monitor", { exact: true })).toHaveCount(0);
+  await page.click('.sidebar .nav-link[data-tab="statistiques"]');
+  await expect(page.locator("#tab-statistiques")).toBeVisible(); // la navigation fonctionne toujours
+  await expect(page.locator("#sidebar-toggle")).toBeVisible();
+  await expect(page.locator("#tab-statistiques h1")).toBeVisible(); // le titre de la page reste affiché
+});
+
+test("séparateurs de milliers : compteurs, colonnes de Carburation, graphiques", async ({ page }) => {
+  await openCommandes(page, 1200);
+  await expect(page.locator("#search-commande-count")).toHaveText("1 200 résultats");
+  await expect(page.locator("#pagination-commande")).toContainText("1 200 résultats");
+  expect(await page.evaluate(() => (window as any).Chart.defaults.locale)).toBe("fr-FR"); // axes et infobulles en français
+
+  await page.evaluate(() => {
+    const now = Date.now();
+    Store.data.carburation = Array.from({ length: 30 }, (_, i) => ({ statut: "VALIDE", name: `CARB-${i}`, carburation: 15000 + i, volume: 15000 + i, quantite: 15000 + i, demande_date: new Date(now - i * 60000).toISOString() }));
+    document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
+  });
+  await page.evaluate(() => (window as any).switchTab("carburation"));
+  const cells = await page.locator("#tbody-carburation > tr:first-child > td.cell-num").allTextContents();
+  expect(cells.length).toBeGreaterThan(0);
+  for (const c of cells) expect(c.trim()).toMatch(/^15\s?[\u202f\u00a0 ]?000$|^15[\u202f\u00a0 ]000$/); // « 15 000 », jamais « 15000 »
+});
+
+test("audit : aucun nombre de 4 chiffres ou plus sans séparateur dans l'interface", async ({ page }) => {
+  await openApp(page);
+  await seedDetailData(page);
+  await page.evaluate(() => {
+    const now = Date.now(), D = 86400000, iso = (ms: number) => new Date(now - ms).toISOString();
+    const many = (n: number, f: (i: number) => any) => Array.from({ length: n }, (_, i) => f(i));
+    Store.data.commandes = many(1100, (i) => ({ reference: `C-${i}`, statut: "VALIDE", numero_commande: `CMD-${i}`, client_nom: `Client ${i % 7}`, montant: 1250000 + i * 1000, date_commande: iso(i % 2 ? 0 : 60000) }));
+    Store.data.caisse = many(1200, (i) => ({ reference: `OP-${i}`, statut: "EXECUTEE", type: "Encaissement", montant: 3200000 + i, dateOperation: iso(60000) }));
+    Store.data.carburation = many(1200, (i) => ({ statut: "VALIDE", name: `CARB-${i}`, carburation: 15000 + i, quantite: 15000 + i, demande_date: iso(60000) }));
+    document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
+  });
+  await page.waitForTimeout(1200);
+  const offenders: string[] = [];
+  for (const tab of ["dashboard", "statistiques", "rapports", "exploitation", "alertes", "commande", "voyage", "caisse", "carburation", "guerite", "facturation", "administration"]) {
+    await page.evaluate((t) => (window as any).switchTab(t), tab);
+    const hits = await page.evaluate(() => {
+      const out: string[] = [];
+      const w = document.createTreeWalker(document.querySelector(".tab-panel:not([hidden])")!, NodeFilter.SHOW_TEXT);
+      let n: Node | null;
+      while ((n = w.nextNode())) {
+        const txt = (n.textContent || "").replace(/\s+/g, " ");
+        (txt.match(/(?<![\d\-\/:.,])\d{4,}(?![\d\-\/:])/g) || []).forEach((x) => { if (!/^(19|20)\d\d$/.test(x)) out.push(`${x} « ${txt.trim().slice(0, 50)} »`); });
+      }
+      return Array.from(new Set(out)).slice(0, 5);
+    });
+    hits.forEach((h) => offenders.push(`${tab}: ${h}`));
+  }
+  expect(offenders).toEqual([]);
+});
+
+test("export : la vue affichée (recherche + tri), CSV à nombres bruts, nom avec la période", async ({ page }) => {
+  await openCommandes(page, 130);
+  await page.fill("#search-commande", "Client 1");
+  await page.locator("#thead-commande th", { hasText: "Montant" }).first().click();
+  await page.locator("#thead-commande th", { hasText: "Montant" }).first().click(); // décroissant
+  await expect(page.locator("#search-commande-count")).toHaveText("42 résultats");
+  const domRefs = await page.locator("#tbody-commande > tr > td:nth-child(2)").allTextContents();
+
+  await page.click("#btn-commande-csv");
+  await page.getByRole("button", { name: "Aucune" }).click();
+  await field(page, "N° Commande").locator("input").check();
+  await field(page, "Montant").locator("input").check();
+  await field(page, "Contact client").locator("input").check();
+  const { dl, lines } = await readCsvDownload(page, () => page.click("#btn-pdf-fields-confirm"));
+  expect(dl.suggestedFilename()).toMatch(/^commandes_aujourd-hui_\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(lines[0]).toBe("N° Commande;Montant;Contact client");
+  expect(lines.length - 1).toBe(42);
+  expect(lines.slice(1).map((l) => l.split(";")[0])).toEqual(domRefs.map((t) => t.trim())); // même lignes, même ordre que l'écran
+  expect(lines[1]).toBe("CMD-0130;1250129;690000000"); // nombre brut (Excel peut le sommer), téléphone intact
+  for (const l of lines.slice(1)) expect(l.split(";")[1]).toMatch(/^\d+$/);
+});
+
+test("export : « page affichée » ou toutes les lignes, PDF avec le nombre de lignes", async ({ page }) => {
+  await openCommandes(page, 130);
+  await page.selectOption("#pagination-commande .stat-pagination__select", "25");
+  await expect(page.locator("#tbody-commande > tr")).toHaveCount(25);
+  await page.click('#pagination-commande [data-page="next"]'); // page 2
+  const domPage2 = (await page.locator("#tbody-commande > tr > td:nth-child(2)").allTextContents()).map((t) => t.trim());
+
+  await page.click("#btn-commande-csv");
+  await expect(page.locator("#pdf-fields-scope")).toContainText("Toutes les lignes (130)");
+  await expect(page.locator("#pdf-fields-scope")).toContainText("Page affichée (25)");
+  await page.locator("#pdf-fields-scope input[value='page']").check();
+  await page.getByRole("button", { name: "Aucune" }).click();
+  await field(page, "N° Commande").locator("input").check();
+  const { lines } = await readCsvDownload(page, () => page.click("#btn-pdf-fields-confirm"));
+  expect(lines.slice(1)).toEqual(domPage2); // exactement la page 2 affichée
+
+  await page.click("#btn-commande-pdf"); // le choix redevient « toutes les lignes » à chaque ouverture
+  await expect(page.locator("#pdf-fields-scope input[value='all']")).toBeChecked();
+  await page.locator("#pdf-fields-scope input[value='page']").check();
+  const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.click("#btn-pdf-fields-confirm")]);
+  expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+});
+
+test("sous-tableaux : même panneau de détail pour Facturation, Caisse, Guérite et Voyage", async ({ page }) => {
+  await openApp(page);
+  await seedDetailData(page);
+
+  // Facturation : lignes de facture
+  await openRowDetail(page, "facturation", "tbody-facturation");
+  await expect(drawer(page).locator("#row-drawer-title")).toHaveText("F-100");
+  await expect(drawer(page).locator(".row-drawer__list .row-drawer__item").first()).toBeVisible(); // les champs de la ligne
+  const sec = drawer(page).locator(".row-drawer__section");
+  await expect(sec.locator(".row-drawer__section-name")).toHaveText("Lignes de facture");
+  await expect(sec.locator(".row-drawer__count")).toHaveText("2");
+  await expect(sec).toContainText("Transport Douala-Yaoundé");
+  await expect(sec).toContainText(/2\s?000\s?000 FCFA/); // montants avec séparateurs
+  await page.keyboard.press("Escape"); await expect(drawer(page)).toBeHidden();
+
+  // Facture sans ligne : message vide, pas de plantage
+  await openRowDetail(page, "facturation", "tbody-facturation", 1);
+  await expect(drawer(page).locator("#row-drawer-title")).toHaveText("F-101");
+  await expect(drawer(page).locator(".row-drawer__section")).toContainText("Aucune ligne de facture");
+  await page.keyboard.press("Escape"); await expect(drawer(page)).toBeHidden();
+
+  // Caisse : motifs (le titre « MOTIFS » du sous-tableau n'est pas répété)
+  await openRowDetail(page, "caisse", "tbody-caisse");
+  await expect(drawer(page).locator(".row-drawer__section-name")).toHaveText("Motifs");
+  await expect(drawer(page).locator(".row-drawer__count")).toHaveText("2");
+  await expect(drawer(page).locator(".detail-title")).toHaveCount(0);
+  await expect(drawer(page).locator(".row-drawer__section")).toContainText("Carburant");
+  await page.keyboard.press("Escape"); await expect(drawer(page)).toBeHidden();
+
+  // Guérite : matériel
+  await openRowDetail(page, "guerite", "tbody-guerite");
+  await expect(drawer(page).locator(".row-drawer__section-name")).toHaveText("Matériels du mouvement");
+  await expect(drawer(page).locator(".row-drawer__section")).toContainText("Extincteur");
+  await page.keyboard.press("Escape"); await expect(drawer(page)).toBeHidden();
+
+  // Voyage : événements, puis actions (3e niveau) en dépliant l'événement
+  await openRowDetail(page, "voyage", "tbody-voyage");
+  await expect(drawer(page).locator(".row-drawer__section-name")).toHaveText("Événements");
+  await expect(drawer(page).locator(".row-drawer__count")).toHaveText("2");
+  const ev = drawer(page).locator("tr.row-clickable").first();
+  await ev.locator("td").first().click();
+  await expect(drawer(page).locator("tr.row-detail.is-open")).toContainText("Pesée");
+});
+
+test("sous-tableaux : plus de dépliement sous la ligne, détail construit à l'ouverture", async ({ page }) => {
+  await openApp(page);
+  await seedDetailData(page);
+  for (const [tab, tbody] of [["facturation", "tbody-facturation"], ["caisse", "tbody-caisse"], ["guerite", "tbody-guerite"], ["voyage", "tbody-voyage"]] as const) {
+    await page.evaluate((t) => (window as any).switchTab(t), tab);
+    const rows = await page.locator(`#${tbody} > tr[data-row-idx]`).count();
+    expect(rows, tbody).toBeGreaterThan(0);
+    expect(await page.locator(`#${tbody} > tr.row-clickable, #${tbody} > tr.row-detail`).count(), tbody).toBe(0); // ancien mode supprimé
+    expect(await page.locator(`#${tbody} table`).count(), tbody).toBe(0); // aucun sous-tableau caché dans la page
+    expect(await page.locator(`#${tbody} > tr[data-has-detail]`).count(), tbody).toBe(rows);
+    // repère visuel sur ordinateur
+    const hint = await page.locator(`#${tbody} > tr[data-has-detail] > td[data-first]`).first().evaluate((td) => getComputedStyle(td, "::before").content);
+    expect(hint, tbody).not.toMatch(/^(none|normal)$/);
+  }
+  // un tableau sans sous-tableau (Commande) n'a pas ce repère
+  await page.evaluate(() => (window as any).switchTab("commande"));
+  await seedCommandes(page, 3);
+  await expect(page.locator("#tbody-commande > tr").first()).toBeVisible();
+  expect(await page.locator("#tbody-commande > tr[data-has-detail]").count()).toBe(0);
+});
+
+test("sous-tableaux sur mobile : cartes dans la feuille du bas", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await seedDetailData(page);
+  await openRowDetail(page, "facturation", "tbody-facturation");
+  await expect(drawer(page)).toHaveClass(/offcanvas-bottom/);
+  const table = drawer(page).locator(".row-drawer__section table").first();
+  await expect(table).toHaveAttribute("data-cards", "1");
+  const row = table.locator("tbody > tr").first();
+  expect(await row.evaluate((e) => getComputedStyle(e).display)).toBe("grid");
+  expect(await row.locator("td").first().evaluate((e) => getComputedStyle(e, "::before").content)).toMatch(/\w+/); // libellé de la colonne
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+test("fiche : export CSV d'une ligne et de ses détails (valeurs brutes)", async ({ page }) => {
+  await openApp(page);
+  await seedDetailData(page);
+  await openRowDetail(page, "facturation", "tbody-facturation");
+  const { dl, lines } = await readCsvDownload(page, () => drawer(page).locator('[data-fiche="csv"]').click());
+  expect(dl.suggestedFilename()).toMatch(/^fiche-f-100_\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(lines[0]).toBe("Fiche;F-100");
+  expect(lines[2]).toBe("Champ;Valeur");
+  const i = lines.indexOf("Lignes de facture");
+  expect(i).toBeGreaterThan(7); // titre, ligne vide, en-tête, puis les champs de la facture, puis la section
+  expect(lines.slice(3, i - 1).some((l) => l.includes("ACME"))).toBe(true); // champs de la facture (client…)
+  expect(lines.slice(3, i - 1).every((l) => l.split(";").length === 2)).toBe(true); // « Champ;Valeur »
+  expect(lines[i + 1]).toMatch(/Désignation/);
+  const row = lines.find((l) => l.includes("Transport Douala-Yaoundé"))!;
+  expect(row).toContain("2000000"); // montant brut, sans séparateur ni unité
+  expect(row).not.toMatch(/FCFA|\u202f/);
+  expect(lines.some((l) => l.includes("Manutention") && l.includes("1150000"))).toBe(true);
+});
+
+test("fiche : sous-niveaux (actions d'un événement) et PDF", async ({ page }) => {
+  await openApp(page);
+  await seedDetailData(page);
+  await openRowDetail(page, "voyage", "tbody-voyage");
+  const { lines } = await readCsvDownload(page, () => drawer(page).locator('[data-fiche="csv"]').click());
+  expect(lines[0]).toBe("Fiche;V-900");
+  expect(lines).toContain("Événements");
+  expect(lines.some((l) => l.includes("EV1") && l.includes("Chargement"))).toBe(true);
+  expect(lines.some((l) => l.startsWith("Événements › EV1"))).toBe(true); // actions rattachées à leur événement
+  expect(lines.some((l) => l.includes("ACT1") && l.includes("Pesée"))).toBe(true);
+
+  const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), drawer(page).locator('[data-fiche="pdf"]').click()]);
+  expect(pdf.suggestedFilename()).toMatch(/^fiche-v-900_\d{4}-\d{2}-\d{2}\.pdf$/);
+  expect((await fs.stat((await pdf.path())!)).size).toBeGreaterThan(2000);
+});
+
+test("fiche : une ligne sans sous-tableau (Commande) s'exporte aussi", async ({ page }) => {
+  await openCommandes(page);
+  await page.locator("#tbody-commande > tr").nth(1).locator("td").nth(1).click();
+  await expect(drawer(page)).toHaveClass(/show/);
+  const { lines } = await readCsvDownload(page, () => drawer(page).locator('[data-fiche="csv"]').click());
+  expect(lines[0]).toBe("Fiche;CMD-0002");
+  expect(lines).toContain("Montant;1250001");
+  expect(lines).toContain("Marchandise;Ciment"); // champs affichés ET masqués dans le tableau
+  expect(lines.some((l) => l === "")).toBe(true);
+  expect(lines.length).toBe(3 + 24 - 0); // titre, ligne vide, en-tête + 24 champs
+});
+
+// ───────── Pages supprimées (landing, contact) : toute autre adresse = 404 ─────────
+
+test("landing, contact et anciennes adresses répondent 404 (vraie erreur HTTP)", async ({ request }) => {
+  const gone = [
+    "/landing-page", "/contact", "/landing-page.html", "/contact.html", "/login.html", "/index.html",
+    "/n-importe-quoi", "/a/b/c", "/login/extra", "/landing-page_assets/trucks.webp", "/landing-page_css/style.css",
+  ];
+  for (const path of gone) {
+    const r = await request.get(path);
+    expect(r.status(), path).toBe(404);
+    expect(r.headers()["content-type"], path).toContain("text/html");
+    const html = await r.text();
+    expect(html, path).toMatch(/Cette page n(&#x27;|')existe pas/); // visible dès le HTML, sans JavaScript
+    expect(html, path).toContain('<html lang="fr"');
+    expect(html, path).not.toContain("__next_error__"); // pas de coquille d'erreur Next
+    expect(r.headers()["content-security-policy"], path).toBeTruthy(); // en-têtes de sécurité conservés
+  }
+  // la page de connexion et le tableau de bord existent toujours
+  expect((await request.get("/login")).status()).toBe(200);
+  expect((await request.get("/", { maxRedirects: 0 })).status()).toBe(307); // protégé : redirige vers /login
+  // la route d'envoi du formulaire de contact n'existe plus
+  expect([404, 405]).toContain((await request.post("/api/contact", { data: { email: "a@b.co" } })).status());
+  // l'API reste en JSON
+  const api = await request.get("/api/n-importe-quoi");
+  expect(api.status()).toBe(404);
+  expect(api.headers()["content-type"]).toContain("application/json");
+});
+
+test("404 : indexation interdite, titre explicite", async ({ page }) => {
+  const resp = await page.goto("/contact");
+  expect(resp!.status()).toBe(404);
+  expect(await page.title()).toContain("Page introuvable");
+  const robots = await page.locator('meta[name="robots"]').evaluateAll((els) => els.map((e) => e.getAttribute("content") || ""));
+  expect(robots.length).toBeGreaterThan(0);
+  expect(robots.every((r) => r.includes("noindex"))).toBe(true); // aucune balise ne permet l'indexation
+  await expect(page.getByRole("heading", { name: "Cette page n'existe pas" })).toBeVisible();
+});
+
+test("404 sans connexion : le bouton ramène à la page de connexion", async ({ page }) => {
+  await page.goto("/landing-page");
+  const btn = page.getByRole("link", { name: "Retour à la connexion" });
+  await expect(btn).toBeVisible();
+  await expect(btn).toHaveAttribute("href", "/login");
+  await expect(page.getByRole("link", { name: "Retour au tableau de bord" })).toHaveCount(0);
+  await btn.click();
+  await expect(page.locator("#login-form")).toBeVisible();
+});
+
+test("404 connecté : le bouton ramène au tableau de bord", async ({ page }) => {
+  await openApp(page);
+  await page.goto("/contact.html");
+  const btn = page.getByRole("link", { name: "Retour au tableau de bord" });
+  await expect(btn).toHaveAttribute("href", "/");
+  await expect(page.getByRole("link", { name: "Retour à la connexion" })).toHaveCount(0);
+  await btn.click();
+  await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
+  await expect(page.locator("#tab-dashboard")).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/");
+
+  // après déconnexion, la même 404 propose de nouveau la connexion
+  await page.evaluate(() => (window as any).logout());
+  await page.waitForURL("**/login");
+  await page.goto("/contact");
+  await expect(page.getByRole("link", { name: "Retour à la connexion" })).toBeVisible();
+});
+
+test("404 : suit le mode sombre de l'application", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("jtm-dark-mode", "1"));
+  await page.goto("/contact");
+  await expect(page.locator("html")).toHaveClass(/dark-mode/);
+  expect(lum(await page.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor))).toBeLessThan(60);
+  await page.evaluate(() => { localStorage.removeItem("jtm-dark-mode"); document.documentElement.classList.remove("dark-mode"); });
+  expect(lum(await page.locator("body").evaluate((el) => getComputedStyle(el).backgroundColor))).toBeGreaterThan(200);
+});
+
+test("plus aucun lien vers la landing page ni le contact (connexion et tableau de bord)", async ({ page }) => {
+  await page.goto("/login");
+  expect(await page.locator('a[href*="contact"], a[href*="landing"]').count()).toBe(0);
+  await login(page);
+  await page.waitForURL("**/");
+  await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
+  expect(await page.locator('a[href*="contact"], a[href*="landing"]').count()).toBe(0);
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await page.reload();
+  await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
+  expect(requests.filter((u) => /contact|landing/i.test(u))).toEqual([]);
 });

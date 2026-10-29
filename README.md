@@ -17,7 +17,6 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 1. Poussez le dossier sur GitHub/GitLab, importez-le dans Vercel (preset **Next.js**, racine = ce dossier).
 2. Variables d'environnement (voir `.env.example`) :
    - `FORMSOLUTION_HOST` — optionnel (défaut `gm.guichet.africa`)
-   - `RESEND_API_KEY`, `CONTACT_TO_EMAIL` — **requis pour que le formulaire de contact envoie des e-mails** (compte gratuit sur resend.com ; `CONTACT_FROM_EMAIL` pour un expéditeur vérifié)
 3. Onglet *Analytics* / *Speed Insights* du projet : cliquez sur **Enable** (les composants sont déjà intégrés).
 
 ## Architecture
@@ -27,8 +26,8 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 | `proxy.ts` | Garde d'accès serveur : `/` redirige vers `/login` sans cookie de session |
 | `app/api/login` | Login : construit le Basic Auth **côté serveur**, pose les cookies (HttpOnly, SameSite=Lax, Secure), limite à 8 échecs / 10 min / IP |
 | `app/api/logout` | Efface les cookies de session |
+| `app/global-not-found.tsx` | **Page 404** de toute adresse inconnue (statut HTTP 404, mode sombre, bouton « Retour au tableau de bord » si connecté, sinon « Retour à la connexion ») |
 | `app/api/[...path]` | Proxy FormSolution **GET en liste blanche** (`rest/view/*/query`, `rest/auth/me`) |
-| `app/api/contact` | Formulaire de contact → e-mail (Resend), champ piège anti-robots, limite 5/h/IP |
 | `legacy/*.html` | Markup d'origine des pages |
 | `legacy-src/js/*` | Scripts d'origine du dashboard ; `scripts/build-legacy.mjs` les concatène et les minifie (hash) dans `public/assets/dist` |
 | `public/vendor` (généré) | Bootstrap, Chart.js, jsPDF… copiés depuis npm : plus de CDN, versions épinglées |
@@ -69,14 +68,15 @@ Onglet du menu Supervision (après Exploitation), avec pastille du nombre d'aler
 | Sortie refusée à la guérite | période | toujours | — |
 | Disponibilité des véhicules / chauffeurs (parc ≥ 5) | exploitation | ≤ 30 % | ≤ 15 % |
 
-Les seuils se règlent dans `ALERT_THRESHOLDS` (haut de `alerts.js`). Chaque règle est isolée : une donnée inattendue n'empêche pas les autres. Les alertes « vues » sont mémorisées sur l'appareil pendant 30 jours.
+Les seuils se règlent dans `ALERT_THRESHOLDS` (haut de `alerts.js`). Chaque règle est isolée : une donnée inattendue n'empêche pas les autres. Le tableau est paginé comme les autres (25 / 50 / 100 lignes) et ses exports reprennent toutes les alertes du filtre affiché. Il n'y a pas de marquage « vue / non vue ».
 
 ## Tableaux : colonnes prioritaires et exports
 
 - Les colonnes par défaut de chaque tableau sont définies dans `PRIORITIES` (`legacy-src/js/columns.js`) : liste **ordonnée** de motifs (par libellé ou nom de champ) ; l'ordre = priorité, les 4 premiers restent affichés sur mobile. Un motif sans correspondance est ignoré ; moins de 4 correspondances → on complète avec les premières colonnes. Pour changer les colonnes d'un tableau, modifier sa ligne dans `PRIORITIES` (clé = id du `<tbody>` sans `tbody-`).
 - `ColumnManager.describe()` (console du navigateur) liste, pour chaque tableau, ses colonnes et celles affichées.
 - Les colonnes masquées restent dans le DOM : recherche, tri et exports les voient.
-- **Exports CSV et PDF** : une même fenêtre à cases à cocher (présélection = colonnes affichées ; « Tout cocher » / « Colonnes affichées » / « Aucune » ; CSV sans limite, PDF de 3 à 8 champs ; l'ordre de sélection = ordre des colonnes du fichier).
+- **Panneau de détail commun** (`columns.js`) : un clic sur une ligne ouvre ses champs ; pour les tableaux à sous-tableaux (Facturation → lignes de facture, Voyages à facturer, Guérite → matériel, Caisse → motifs, Voyage → événements puis actions), le sous-tableau s'affiche dans le même panneau, construit à l'ouverture. `DETAIL_IN_DRAWER` (`tables.js`) permet de revenir à l'ancien dépliement sous la ligne. Les boutons CSV / PDF du panneau exportent **la ligne et ses détails** (`export-fiche.js`).
+- **Exports CSV et PDF** : une même fenêtre à cases à cocher (présélection = colonnes affichées ; « Tout cocher » / « Colonnes affichées » / « Aucune » ; CSV sans limite, PDF de 3 à 8 champs ; l'ordre de sélection = ordre des colonnes du fichier). L'export reprend la vue affichée (recherche, filtres, tri, **toutes les pages**) ; « Page affichée » permet de n'exporter que la page courante. Le CSV contient des **nombres bruts** (sans séparateur de milliers ni unité, exploitables par Excel) et son nom contient la période : `commandes_hier_2026-10-27.csv`.
 
 ## Limites connues
 

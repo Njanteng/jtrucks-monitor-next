@@ -10,6 +10,7 @@
  *   - Commandes, caisse, guérite              : période sélectionnée
  *
  * Seuils : voir ALERT_THRESHOLDS ci-dessous (à ajuster avec les équipes).
+ * Le tableau est paginé comme les autres (25 / 50 / 100 lignes).
  */
 
 const ALERT_THRESHOLDS = {
@@ -42,14 +43,12 @@ const ALERT_TYPES = {
   ressources: { label: "Ressources", tab: "exploitation", search: "" }
 };
 
-const ALERTS_SEEN_KEY = "jtm:alerts:seen:v2";
-const ALERTS_SEEN_MAX = 500; // nombre maximal d'alertes « vues » conservées
-const ALERTS_SEEN_TTL_MS = 30 * 86400000; // une alerte « vue » est oubliée après 30 jours
+const ALERTS_PAGE_SIZE_DEFAULT = 25;
 
 const AlertsState = {
-  all: [], // toutes les alertes calculées (vues ou non)
-  seen: new Map(), // id -> date à laquelle l'alerte a été marquée comme vue
-  filter: { severity: "all", type: "all", showSeen: false }
+  all: [], // toutes les alertes calculées
+  page: 1,
+  filter: { severity: "all", type: "all" }
 };
 
 // ───────────────── Utilitaires ─────────────────
@@ -210,39 +209,12 @@ function computeAlerts(nowMs = Date.now()) {
   );
 }
 
-// ───────────────── Alertes « vues » (mémorisées sur cet appareil) ─────────────────
-// On NE supprime PAS une alerte « vue » parce qu'elle n'apparaît plus dans les données :
-// un changement de période ou une vue momentanément indisponible la ferait réapparaître
-// comme neuve. Elle expire seulement après ALERTS_SEEN_TTL_MS.
-const isAlertSeen = (id) => AlertsState.seen.has(id);
-
-function loadSeenAlerts() {
-  AlertsState.seen = new Map();
-  try {
-    const raw = JSON.parse(localStorage.getItem(ALERTS_SEEN_KEY) || "{}");
-    const limit = Date.now() - ALERTS_SEEN_TTL_MS;
-    Object.entries(raw).forEach(([id, ts]) => { if (Number(ts) > limit) AlertsState.seen.set(id, Number(ts)); });
-  } catch (_) { /* stockage illisible : on repart de zéro */ }
-}
-
-function saveSeenAlerts() {
-  try {
-    const entries = [...AlertsState.seen.entries()].sort((x, y) => x[1] - y[1]).slice(-ALERTS_SEEN_MAX);
-    AlertsState.seen = new Map(entries);
-    localStorage.setItem(ALERTS_SEEN_KEY, JSON.stringify(Object.fromEntries(entries)));
-  } catch (_) { /* stockage indisponible */ }
-}
-
-function setAlertSeen(id, seen) {
-  if (seen) AlertsState.seen.set(id, Date.now()); else AlertsState.seen.delete(id);
-}
-
 // ───────────────── Affichage ─────────────────
+/** Alertes correspondant aux filtres affichés (TOUTES les pages). */
 function visibleAlerts({ ignoreSeverity = false, ignoreType = false } = {}) {
   const f = AlertsState.filter;
   const q = alertNorm((document.getElementById("search-alertes") || {}).value || "").trim();
   return AlertsState.all.filter((a) => {
-    if (!f.showSeen && isAlertSeen(a.id)) return false;
     if (!ignoreSeverity && f.severity !== "all" && a.severity !== f.severity) return false;
     if (!ignoreType && f.type !== "all" && a.type !== f.type) return false;
     if (q && !alertNorm(`${a.title} ${a.ref} ${a.detail} ${ALERT_TYPES[a.type].label}`).includes(q)) return false;
@@ -252,9 +224,8 @@ function visibleAlerts({ ignoreSeverity = false, ignoreType = false } = {}) {
 
 function renderAlertRow(a, nowMs) {
   const sev = ALERT_SEVERITIES[a.severity];
-  const seen = isAlertSeen(a.id);
   const since = a.since ? new Date(a.since).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }) : "";
-  return `<tr class="alert-row${seen ? " is-seen" : ""}" data-alert-id="${alertEsc(a.id)}">
+  return `<tr class="alert-row" data-alert-id="${alertEsc(a.id)}">
     <td><span class="sev-pill sev-pill--${a.severity}"><i class="bi ${sev.icon}" aria-hidden="true"></i>${sev.label}</span></td>
     <td>${alertEsc(ALERT_TYPES[a.type].label)}</td>
     <td>${alertEsc(a.title)}</td>
@@ -263,7 +234,6 @@ function renderAlertRow(a, nowMs) {
     <td${since ? ` title="${alertEsc(since)}"` : ""}>${alertEsc(alertAgeText(a.since, nowMs))}</td>
     <td class="alert-actions">
       <button type="button" class="alert-btn" data-alert-open aria-label="Ouvrir l'élément concerné" title="Ouvrir"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
-      <button type="button" class="alert-btn" data-alert-seen aria-label="${seen ? "Marquer comme non vue" : "Marquer comme vue"}" title="${seen ? "Remettre dans les alertes" : "Marquer comme vue"}"><i class="bi ${seen ? "bi-arrow-counterclockwise" : "bi-check2"}" aria-hidden="true"></i></button>
     </td></tr>`;
 }
 
@@ -271,16 +241,15 @@ function renderAlerts() {
   const tbody = document.getElementById("tbody-alertes");
   if (!tbody) return;
   const nowMs = Date.now();
-  const unseen = AlertsState.all.filter((a) => !isAlertSeen(a.id));
-  const count = (sev) => unseen.filter((a) => a.severity === sev).length;
+  const count = (sev) => AlertsState.all.filter((a) => a.severity === sev).length;
 
   // Compteurs
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set("alertes-kpi-danger", count("danger"));
   set("alertes-kpi-warning", count("warning"));
-  set("alertes-kpi-seen", AlertsState.all.length - unseen.length);
+  set("alertes-kpi-total", AlertsState.all.length);
 
-  // Pastille du menu : alertes critiques + avertissements non vus
+  // Pastille du menu : nombre d'alertes (critiques + avertissements)
   const badge = document.getElementById("alerts-nav-badge");
   if (badge) {
     const total = count("danger") + count("warning");
@@ -316,19 +285,34 @@ function renderAlerts() {
     AlertsState.filter.type = typeSel.value;
   }
 
-  // Tableau
+  // Tableau paginé (mêmes éléments que les autres tableaux : compteur, taille de page, précédent/suivant)
   const rows = visibleAlerts();
+  const size = ColumnManager.pageSize(ALERTS_PAGE_SIZE_DEFAULT);
+  const totalPages = Math.max(1, Math.ceil(rows.length / size));
+  AlertsState.page = Math.min(Math.max(1, AlertsState.page), totalPages);
   if (!rows.length) {
     const none = AlertsState.all.length === 0;
     tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state alert-empty">
       <i class="bi ${none ? "bi-shield-check" : "bi-funnel"}" aria-hidden="true"></i>
       <strong>${none ? "Aucune alerte : tout est en ordre" : "Aucune alerte ne correspond à ces filtres"}</strong>
-      <span>${none ? "Les anomalies détectées apparaîtront ici automatiquement." : "Modifiez les filtres ou affichez les alertes déjà vues."}</span></div></td></tr>`;
+      <span>${none ? "Les anomalies détectées apparaîtront ici automatiquement." : "Modifiez les filtres pour voir d'autres alertes."}</span></div></td></tr>`;
   } else {
-    tbody.innerHTML = rows.map((a) => renderAlertRow(a, nowMs)).join("");
+    const start = (AlertsState.page - 1) * size;
+    tbody.innerHTML = rows.slice(start, start + size).map((a) => renderAlertRow(a, nowMs)).join("");
   }
+  renderPaginationNav("pagination-alertes", AlertsState.page, totalPages, rows.length, (p) => {
+    AlertsState.page = p;
+    renderAlerts();
+  }, {
+    value: size,
+    onChange: (n) => {
+      ColumnManager.setPageSize(n);
+      AlertsState.page = 1;
+      renderAlerts();
+    }
+  });
   const countEl = document.getElementById("search-alertes-count");
-  if (countEl) countEl.textContent = rows.length ? `${rows.length} alerte${rows.length > 1 ? "s" : ""}` : "";
+  if (countEl) countEl.textContent = rows.length ? `${formatNumber(rows.length)} alerte${rows.length > 1 ? "s" : ""}` : "";
   const scope = document.getElementById("alertes-scope");
   if (scope) {
     scope.textContent = `Voyages, factures et ressources : état actuel · commandes, caisse et guérite : ${typeof currentPeriod !== "undefined" ? currentPeriod : "période sélectionnée"}`;
@@ -341,12 +325,6 @@ function recomputeAlerts() {
 }
 
 // ───────────────── Actions ─────────────────
-function toggleAlertSeen(id) {
-  setAlertSeen(id, !isAlertSeen(id));
-  saveSeenAlerts();
-  renderAlerts();
-}
-
 /** Ouvre l'onglet concerné et filtre sa liste sur la référence de l'alerte. */
 function openAlertTarget(a) {
   const target = ALERT_TYPES[a.type];
@@ -360,29 +338,55 @@ function openAlertTarget(a) {
   }
 }
 
+const ALERT_EXPORT_HEADERS = ["Gravité", "Type", "Alerte", "Référence", "Détail", "Depuis"];
+
+function alertExportRow(a) {
+  return [ALERT_SEVERITIES[a.severity].label, ALERT_TYPES[a.type].label, a.title, a.ref, a.detail || "—", alertAgeText(a.since)];
+}
+
+/** Export CSV/PDF : toutes les alertes du filtre affiché (toutes pages), ou la page affichée au choix. */
+function exportAlerts(format) {
+  const rows = visibleAlerts();
+  if (!rows.length) {
+    notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
+    return;
+  }
+  const size = ColumnManager.pageSize(ALERTS_PAGE_SIZE_DEFAULT);
+  const start = (AlertsState.page - 1) * size;
+  const scope = { pageRows: rows.slice(start, start + size).map(alertExportRow), noPeriod: true };
+  const data = rows.map(alertExportRow);
+  if (format === "csv") return openCsvFieldsModal(ALERT_EXPORT_HEADERS, data, "Alertes et incidents", "tbody-alertes", scope);
+
+  const f = AlertsState.filter;
+  const q = ((document.getElementById("search-alertes") || {}).value || "").trim();
+  const parts = [
+    f.severity !== "all" ? `Gravité : ${ALERT_SEVERITIES[f.severity].label}` : "Gravité : toutes",
+    f.type !== "all" ? `Type : ${ALERT_TYPES[f.type].label}` : "Type : tous",
+    q ? `Recherche : "${q}"` : "Recherche : aucune",
+    `${rows.length} alerte${rows.length > 1 ? "s" : ""} exportée${rows.length > 1 ? "s" : ""}`
+  ];
+  openPdfFieldsModal(ALERT_EXPORT_HEADERS, data, "Alertes et incidents", parts.join("   •   "), "tbody-alertes", scope);
+}
+
 function initAlerts() {
   if (!document.getElementById("tbody-alertes")) return;
-  loadSeenAlerts();
+  // Le marquage « vue / non vue » des alertes a été supprimé : on efface ses anciennes données locales.
+  try { ["jtm:alerts:seen:v1", "jtm:alerts:seen:v2"].forEach((k) => localStorage.removeItem(k)); } catch (_) { /* ignoré */ }
   document.addEventListener("jtrucks:data-ready", recomputeAlerts);
 
   document.querySelectorAll("[data-alert-sev]").forEach((b) =>
-    b.addEventListener("click", () => { AlertsState.filter.severity = b.dataset.alertSev; renderAlerts(); })
+    b.addEventListener("click", () => { AlertsState.filter.severity = b.dataset.alertSev; AlertsState.page = 1; renderAlerts(); })
   );
-  document.getElementById("alertes-type")?.addEventListener("change", (e) => { AlertsState.filter.type = e.target.value; renderAlerts(); });
-  document.getElementById("alertes-show-seen")?.addEventListener("change", (e) => { AlertsState.filter.showSeen = e.target.checked; renderAlerts(); });
-  document.getElementById("search-alertes")?.addEventListener("input", renderAlerts);
-  document.getElementById("alertes-mark-all")?.addEventListener("click", () => {
-    visibleAlerts().forEach((a) => setAlertSeen(a.id, true));
-    saveSeenAlerts();
-    renderAlerts();
-  });
+  document.getElementById("alertes-type")?.addEventListener("change", (e) => { AlertsState.filter.type = e.target.value; AlertsState.page = 1; renderAlerts(); });
+  document.getElementById("search-alertes")?.addEventListener("input", () => { AlertsState.page = 1; renderAlerts(); });
+  document.getElementById("btn-alertes-csv")?.addEventListener("click", () => exportAlerts("csv"));
+  document.getElementById("btn-alertes-pdf")?.addEventListener("click", () => exportAlerts("pdf"));
   document.getElementById("tbody-alertes")?.addEventListener("click", (e) => {
     const tr = e.target.closest("tr[data-alert-id]");
     if (!tr) return;
     const a = AlertsState.all.find((x) => x.id === tr.dataset.alertId);
     if (!a) return;
     if (e.target.closest("[data-alert-open]")) openAlertTarget(a);
-    else if (e.target.closest("[data-alert-seen]")) toggleAlertSeen(a.id);
   });
   renderAlerts(); // état vide initial (avant le premier chargement)
 }

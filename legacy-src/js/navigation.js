@@ -146,9 +146,6 @@ function switchTab(tabId, opts = {}) {
   });
   document.title = `${TAB_LABELS[tabId]} · JTrucks Monitor`;
 
-  const crumb = document.getElementById("breadcrumb-current");
-  if (crumb) crumb.textContent = TAB_LABELS[tabId];
-
   document.querySelectorAll(".period-pill").forEach((el) => {
     el.textContent = currentPeriod;
   });

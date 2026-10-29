@@ -31,6 +31,9 @@ const immutable = [{ key: "Cache-Control", value: "public, max-age=31536000, imm
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  // Page 404 unique pour TOUTE adresse inconnue (app/global-not-found.tsx) : l'application a
+  // plusieurs mises en page racine (tableau de bord, connexion), donc pas de not-found.tsx commun.
+  experimental: { globalNotFound: true },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
@@ -38,15 +41,6 @@ const nextConfig = {
       { source: "/assets/dist/:path*", headers: immutable },
       { source: "/vendor/:path*", headers: immutable },
       { source: "/api/:path*", headers: [{ key: "Cache-Control", value: "no-store" }] },
-    ];
-  },
-  // Anciennes URLs du site statique (favoris, liens externes) -> nouvelles routes.
-  async rewrites() {
-    return [
-      { source: "/index.html", destination: "/" },
-      { source: "/login.html", destination: "/login" },
-      { source: "/landing-page.html", destination: "/landing-page" },
-      { source: "/contact.html", destination: "/contact" },
     ];
   },
 };

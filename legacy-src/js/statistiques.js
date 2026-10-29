@@ -116,12 +116,12 @@ function initStatTable(config) {
     if (!el) return;
     if (totalPages <= 1) {
       el.innerHTML = total
-        ? `<span class="stat-pagination__count">${total} résultat${total > 1 ? "s" : ""}</span>`
+        ? `<span class="stat-pagination__count">${formatNumber(total)} résultat${total > 1 ? "s" : ""}</span>`
         : "";
       return;
     }
     el.innerHTML = `
-      <span class="stat-pagination__count">${total} résultat${total > 1 ? "s" : ""}</span>
+      <span class="stat-pagination__count">${formatNumber(total)} résultat${total > 1 ? "s" : ""}</span>
       <div class="stat-pagination__nav">
         <button type="button" class="stat-pagination__btn" data-page="prev" ${page <= 1 ? "disabled" : ""} aria-label="Page précédente">
           <i class="bi bi-chevron-left"></i>
@@ -174,6 +174,7 @@ function initStatTable(config) {
     // à l'écran, jamais recalculées.
     config._exportHeaders = columns.map((c) => c.label);
     config._exportRows = rows.map((r) => columns.map((c) => formatCell(r, c)));
+    config._pageExportRows = pageRows.map((r) => columns.map((c) => formatCell(r, c))); // page affichée
   }
 
   const searchInput = searchInputId ? document.getElementById(searchInputId) : null;
@@ -216,7 +217,7 @@ function initStatTable(config) {
           notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
           return;
         }
-        openCsvFieldsModal(config._exportHeaders || [], csvRows, title || "Statistiques", tbodyId);
+        openCsvFieldsModal(config._exportHeaders || [], csvRows, title || "Statistiques", tbodyId, { pageRows: config._pageExportRows });
       });
     }
   }
@@ -236,7 +237,7 @@ function initStatTable(config) {
         if (periodLabel) filterParts.push(`Période : ${periodLabel}`);
         filterParts.push(state.search ? `Recherche : "${state.search}"` : "Recherche : aucune");
         filterParts.push(`${rows.length} ligne${rows.length > 1 ? "s" : ""} exportée${rows.length > 1 ? "s" : ""}`);
-        openPdfFieldsModal(config._exportHeaders || [], rows, title || "Statistiques", filterParts.join("   •   "), tbodyId);
+        openPdfFieldsModal(config._exportHeaders || [], rows, title || "Statistiques", filterParts.join("   •   "), tbodyId, { pageRows: config._pageExportRows });
       });
     }
   }

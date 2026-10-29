@@ -50,11 +50,6 @@
           <button type="button" class="topbar__toggle" id="sidebar-toggle" aria-label="Toggle menu">
             <i class="bi bi-list"></i>
           </button>
-          <div class="breadcrumb-trail">
-            <span>JTrucks Monitor</span>
-            <span class="sep">›</span>
-            <span class="current" id="breadcrumb-current">Tableau de bord</span>
-          </div>
         </div>
 
         <div class="topbar__right">
@@ -801,8 +796,8 @@
               <div class="kpi-card__body"><div class="kpi-card__value" id="alertes-kpi-warning">0</div><div class="kpi-card__label">Avertissements</div></div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-card__icon neutral"><i class="bi bi-eye"></i></div>
-              <div class="kpi-card__body"><div class="kpi-card__value" id="alertes-kpi-seen">0</div><div class="kpi-card__label">Déjà vues</div></div>
+              <div class="kpi-card__icon neutral"><i class="bi bi-bell"></i></div>
+              <div class="kpi-card__body"><div class="kpi-card__value" id="alertes-kpi-total">0</div><div class="kpi-card__label">Total</div></div>
             </div>
           </div>
 
@@ -813,10 +808,10 @@
                 <div class="panel__subtitle" id="alertes-scope"></div>
               </div>
               <div class="panel__actions">
-                <button type="button" class="btn-refresh btn-export-csv" id="btn-alertes-csv" data-csv-table="tbody-alertes" data-csv-title="Alertes et incidents" data-csv-search="search-alertes">
+                <button type="button" class="btn-refresh btn-export-csv" id="btn-alertes-csv">
                   <i class="bi bi-filetype-csv"></i> Exporter en CSV
                 </button>
-                <button type="button" class="btn-refresh btn-export-pdf" id="btn-alertes-pdf" data-pdf-table="tbody-alertes" data-pdf-title="Alertes et incidents" data-pdf-search="search-alertes">
+                <button type="button" class="btn-refresh btn-export-pdf" id="btn-alertes-pdf">
                   <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
                 </button>
               </div>
@@ -829,8 +824,6 @@
                   <button type="button" class="alert-chip alert-chip--warning" data-alert-sev="warning" aria-pressed="false">Avertissements <span class="alert-chip__n">0</span></button>
                 </div>
                 <select id="alertes-type" class="form-select alert-filters__type" aria-label="Filtrer par type"></select>
-                <label class="alert-filters__seen"><input type="checkbox" id="alertes-show-seen" /> Afficher les alertes vues</label>
-                <button type="button" class="btn-link" id="alertes-mark-all">Tout marquer comme vu</button>
               </div>
               <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-alertes" placeholder="Rechercher une alerte…" aria-label="Rechercher une alerte" /></div>
               <div class="search-result-count" id="search-alertes-count"></div>
@@ -850,6 +843,7 @@
                   <tbody id="tbody-alertes"></tbody>
                 </table>
               </div>
+              <div class="stat-pagination" id="pagination-alertes"></div>
             </div>
           </div>
         </section>
@@ -1319,6 +1313,11 @@
         </div>
         <div class="modal-body">
           <p class="pdf-fields-hint">Sélectionnez de 3 à 8 champs : ils apparaîtront dans le PDF, dans l'ordre choisi ci-dessous. À partir de 6 champs, le PDF passe en paysage.</p>
+          <div class="pdf-fields-scope" id="pdf-fields-scope" hidden>
+            <span class="pdf-fields-scope__label">Lignes à exporter</span>
+            <label><input type="radio" name="pdf-fields-scope" value="all" checked /> Toutes les lignes <strong id="pdf-scope-all"></strong></label>
+            <label><input type="radio" name="pdf-fields-scope" value="page" /> Page affichée <strong id="pdf-scope-page"></strong></label>
+          </div>
           <div class="pdf-fields-presets">
             <button type="button" class="btn-link" data-fields-preset="visible">Colonnes affichées</button>
             <button type="button" class="btn-link" data-fields-preset="all">Tout cocher</button>

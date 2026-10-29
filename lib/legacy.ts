@@ -7,7 +7,7 @@ export function readLegacyHtml(name: string): string {
 }
 
 /** URL du bundle JS (avec hash) généré par scripts/build-legacy.mjs. */
-export function getBundle(name: "dashboard" | "login" | "contact"): string {
+export function getBundle(name: "dashboard" | "login"): string {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(process.cwd(), "legacy", "manifest.json"), "utf8"),
   ) as Record<string, string>;

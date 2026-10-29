@@ -15,5 +15,4 @@ export function proxy(req: NextRequest) {
   return NextResponse.next();
 }
 
-// "/index.html" est une ancienne URL réécrite vers "/" : elle doit être gardée aussi.
-export const config = { matcher: ["/", "/index.html"] };
+export const config = { matcher: ["/"] };

@@ -33,14 +33,39 @@ function csvEscapeCell(value) {
  * applicatifs existants (Commandes, Voyages…) n'ayant pas de pagination,
  * lire le DOM visible (exportTableCsv) y suffit.
  */
-function downloadCsvRows(headers, rows, title) {
+/**
+ * Nombre affiché « 1 250 129 » (ou « 12 500 FCFA », « 12,5 % ») -> valeur brute exploitable
+ * par Excel (« 1250129 », « 12500 », « 12,5 ») : sans séparateur de milliers ni unité.
+ * Tout ce qui n'est pas un nombre formaté (références, dates, textes, téléphones) reste intact.
+ */
+function csvRawNumber(value) {
+  const text = String(value ?? "").trim();
+  if (!text || !isNumericData(text)) return value;
+  const m = text.match(/^([+-]?)([\d\u202f\u00a0 ]+?)([.,]\d+)?\s*(?:FCFA|L|kg|km|m³|%)?$/);
+  return m ? `${m[1]}${m[2].replace(/[\u202f\u00a0 ]/g, "")}${m[3] || ""}` : value;
+}
+
+function csvSlug(text) {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * @param {{noPeriod?: boolean}} [options] noPeriod : n'ajoute pas la période au nom du fichier
+ *   (ex. alertes, qui reflètent surtout l'état actuel).
+ */
+function downloadCsvRows(headers, rows, title, options = {}) {
   if (!rows || !rows.length) {
     notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
     return;
   }
 
   const lines = [headers.map(csvEscapeCell).join(";")].concat(
-    rows.map((r) => r.map(csvEscapeCell).join(";"))
+    rows.map((r) => r.map((cell) => csvEscapeCell(csvRawNumber(cell))).join(";"))
   );
 
   // BOM UTF-8 pour un affichage correct des accents (Excel).
@@ -49,11 +74,9 @@ function downloadCsvRows(headers, rows, title) {
   });
 
   const now = new Date();
-  const filename = `${title
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")}_${now.toISOString().slice(0, 10)}.csv`;
+  // Nom du fichier : titre _ période affichée _ date du jour (la vue exportée se reconnaît au nom).
+  const periodLabel = !options.noPeriod && typeof getPeriodLabel === "function" ? getPeriodLabel() : "";
+  const filename = [csvSlug(title), csvSlug(periodLabel), now.toISOString().slice(0, 10)].filter(Boolean).join("_") + ".csv";
 
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);

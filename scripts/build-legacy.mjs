@@ -42,11 +42,10 @@ const BUNDLES = {
     "lazy-libs.js", "api/session.js", "auth.js", "period.js", "formatters.js",
     "api/formsolution.js", "metrics.js", "charts.js", "tables.js",
     "export-pdf.js", "export-csv.js", "statistiques.js", "navigation.js",
-    "dashboard.js", "apps.js", "export-pdf-facturation.js", "exploitation.js", "alerts.js",
+    "dashboard.js", "apps.js", "export-pdf-facturation.js", "export-fiche.js", "exploitation.js", "alerts.js",
     "modals.js", "toast.js", "state.js", "columns.js", "ux.js", "loading.js", "app.js",
   ],
   login: ["api/session.js", "auth.js", "login-page.js"],
-  contact: ["contact-form.js"],
 };
 
 const distDir = pub("assets", "dist");

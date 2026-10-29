@@ -37,7 +37,7 @@
     btn.disabled = on;
     btn.setAttribute("aria-busy", on ? "true" : "false");
   }
-  ["generateAndDownloadPdf", "generateFacturationPdf"].forEach((name) => {
+  ["generateAndDownloadPdf", "generateFacturationPdf", "exportFichePdf"].forEach((name) => {
     const original = globalThis[name];
     if (typeof original !== "function") return;
     globalThis[name] = async function (...args) {

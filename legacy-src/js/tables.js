@@ -171,7 +171,7 @@ function formatFixedCellValue(value, type) {
 function updateSearchCount(countId, n) {  if (!countId) return;
   const el = document.getElementById(countId);
   if (!el) return;
-  el.textContent = `${n} résultat${n > 1 ? "s" : ""}`;
+  el.textContent = `${formatNumber(n)} résultat${n > 1 ? "s" : ""}`;
 }
 
 function bindTableSearch(inputId, tbodyId, countId) {
@@ -269,13 +269,13 @@ function renderPaginationNav(paginationId, page, totalPages, total, goTo, sizeCt
   };
   if (totalPages <= 1) {
     el.innerHTML = total
-      ? `<span class="stat-pagination__count">${total} résultat${total > 1 ? "s" : ""}</span>${sizeHtml}`
+      ? `<span class="stat-pagination__count">${formatNumber(total)} résultat${total > 1 ? "s" : ""}</span>${sizeHtml}`
       : "";
     bindSize();
     return;
   }
   el.innerHTML = `
-    <span class="stat-pagination__count">${total} résultat${total > 1 ? "s" : ""}</span>
+    <span class="stat-pagination__count">${formatNumber(total)} résultat${total > 1 ? "s" : ""}</span>
     ${sizeHtml}
     <div class="stat-pagination__nav">
       <button type="button" class="stat-pagination__btn" data-page="prev" ${page <= 1 ? "disabled" : ""} aria-label="Page précédente">
@@ -517,6 +517,12 @@ function buildMainTableHeadHtml(columns, labelOf, numericSet, state) {
   return headTr + filterTr;
 }
 
+/** Lignes d'export de la page actuellement affichée (même découpage que le tableau). */
+function pdtPageExportRows(reg) {
+  const start = (reg.state.page - 1) * reg.pageSize;
+  return reg.exportRows.slice(start, start + reg.pageSize);
+}
+
 function initPaginatedDynamicTable(config) {
   const {
     tbodyId,
@@ -629,7 +635,7 @@ function initPaginatedDynamicTable(config) {
         notify("Aucune donnée à exporter pour le filtre / la recherche en cours.", "warning");
         return;
       }
-      openCsvFieldsModal(reg.exportHeaders, reg.exportRows, reg.title, tbodyId);
+      openCsvFieldsModal(reg.exportHeaders, reg.exportRows, reg.title, tbodyId, { pageRows: pdtPageExportRows(reg) });
     });
   }
 
@@ -654,7 +660,7 @@ function initPaginatedDynamicTable(config) {
         filterParts.push(`Filtres colonnes : ${cfActive.map(([k, v]) => `${k}="${v}"`).join(", ")}`);
       }
       filterParts.push(`${reg.exportRows.length} ligne${reg.exportRows.length > 1 ? "s" : ""} exportée${reg.exportRows.length > 1 ? "s" : ""}`);
-      openPdfFieldsModal(reg.exportHeaders, reg.exportRows, reg.title, filterParts.join("   •   "), tbodyId);
+      openPdfFieldsModal(reg.exportHeaders, reg.exportRows, reg.title, filterParts.join("   •   "), tbodyId, { pageRows: pdtPageExportRows(reg) });
     });
   }
 
@@ -2123,6 +2129,11 @@ function formatDynamicCellValue(value, type, key, moduleKey, withUnit = false) {
   if (type === "date") {
     return formatDate(value) || String(value);
   }
+  // Vrais nombres (JSON) : séparateur de milliers. Les références (type "ref") et les
+  // chaînes (téléphones, codes) restent telles quelles.
+  if (type !== "ref" && typeof value === "number" && Number.isFinite(value)) {
+    return Number(value).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+  }
   return String(value);
 }
 
@@ -2223,6 +2234,32 @@ function bindMasterDetailToggle(tbody) {
  *     (ex. bindMasterDetailToggle() sur les sous-tableaux générés par
  *     buildDetailHtml).
  */
+/**
+ * Sous-tableaux (Master/Detail) : true = le détail s'ouvre dans le PANNEAU de détail commun à
+ * tous les tableaux (champs de la ligne + sous-tableaux) ; false = ancien dépliement sous la
+ * ligne. L'ancien mode est conservé uniquement pour pouvoir revenir en arrière.
+ */
+const DETAIL_IN_DRAWER = true;
+
+/** Repère placé dans la 1re cellule d'une ligne qui possède un sous-tableau. */
+function rowExpandIconHtml() {
+  // Panneau commun : le repère est posé en CSS (tr[data-has-detail]) car la 1re colonne peut être un badge.
+  return DETAIL_IN_DRAWER ? "" : `<span class="row-expand-icon" aria-hidden="true"></span>`;
+}
+
+/**
+ * HTML du sous-tableau d'une ligne (construit à la demande, jamais pour toutes les lignes).
+ * Même rendu qu'avant : buildDetailHtml(row) ou tableau des lignes de détail (getDetailRows).
+ */
+function getRowDetailHtml(detailOptions, row) {
+  if (typeof detailOptions.buildDetailHtml === "function") return detailOptions.buildDetailHtml(row);
+  const detailRows = detailOptions.getDetailRows(row) || [];
+  const detailColumns = moveLastUpdateToEnd(
+    detailOptions.forcedDetailColumns || collectDynamicColumns(detailRows, detailOptions.detailModuleKey)
+  );
+  return buildDetailTableHtml(detailRows, detailColumns, detailOptions.detailModuleKey, detailOptions.emptyMessage);
+}
+
 function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns, detailOptions, headerRows, controlsState, emptyMessage) {
   const thead = document.getElementById(theadId);
   const tbody = document.getElementById(tbodyId);
@@ -2268,6 +2305,9 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
     })
   );
 
+  tbody.__rows = rowsNonVides; // lignes de données affichées (lues par le panneau de détail)
+  tbody.__detailOptions = canExpand && DETAIL_IN_DRAWER ? detailOptions : null;
+
   if (!rowsNonVides.length) {
     // L'en-tête ci-dessus reste INTACT (colonnes, loupes, champs ouverts,
     // tri) : seule la zone des lignes affiche l'état vide. Le colspan
@@ -2279,7 +2319,7 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
   }
 
   tbody.innerHTML = rowsNonVides
-    .map((row) => {
+    .map((row, rowIdx) => {
       const cells = columns
         .map((c, i) => {
           // NUMERO CARBURATION (colonne "name" du tableau Carburation) :
@@ -2296,7 +2336,7 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
           // donnée source modifiée ; le détail MOTIFS lit toujours la ligne
           // brute avec infos_motifs).
           if (moduleKey === "caisse_principale" && c === "emetteur_beneficiaire") {
-            const icon = canExpand && i === 0 ? `<span class="row-expand-icon" aria-hidden="true"></span>` : "";
+            const icon = canExpand && i === 0 ? rowExpandIconHtml() : "";
             return `<td>${icon}${formatCaisseEmetteurBeneficiaireCell(row)}</td>`;
           }
           // Colonne calculée "CLIENT" des tableaux Commande, Voyage,
@@ -2314,7 +2354,7 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
               moduleKey === "voyages_a_facturer") &&
             c === "client_code_nom"
           ) {
-            const icon = canExpand && i === 0 ? `<span class="row-expand-icon" aria-hidden="true"></span>` : "";
+            const icon = canExpand && i === 0 ? rowExpandIconHtml() : "";
             const merged =
               moduleKey === "facturation_principale" || moduleKey === "facturation"
                 ? formatFactureClientCell(row)
@@ -2326,7 +2366,7 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
           // Icône d'expansion (Master/Detail) : uniquement sur la 1re cellule,
           // qui conserve son layout actuel (jamais ré-alignée à droite).
           const expandFirst = canExpand && i === 0;
-          const icon = expandFirst ? `<span class="row-expand-icon" aria-hidden="true"></span>` : "";
+          const icon = expandFirst ? rowExpandIconHtml() : "";
           if (type === "ref") return `<td class="ref">${icon}${val}</td>`;
           if (type === "date") return `<td class="mono">${icon}${val}</td>`;
           // Convention numérique globale : money/litres → colonne numérique
@@ -2348,18 +2388,15 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
 
       if (!canExpand) return `<tr>${cells}</tr>`;
 
+      // Détail dans le panneau commun : une seule ligne ; le sous-tableau n'est construit
+      // qu'à l'ouverture (beaucoup moins d'éléments cachés dans la page).
+      if (DETAIL_IN_DRAWER) return `<tr data-row-idx="${rowIdx}" data-has-detail>${cells}</tr>`;
+
       // Master/Detail : toute la ligne est cliquable (pas de bouton), le
       // sous-tableau (facturelignes) est le <tr> juste en dessous, replié
       // par défaut. Colonnes 100% dynamiques : générées à partir des seules
       // propriétés réellement présentes dans les sous-lignes.
-      let detailHtml;
-      if (typeof detailOptions.buildDetailHtml === "function") {
-        detailHtml = detailOptions.buildDetailHtml(row);
-      } else {
-        const detailRows = detailOptions.getDetailRows(row) || [];
-        const detailColumns = moveLastUpdateToEnd(detailOptions.forcedDetailColumns || collectDynamicColumns(detailRows, detailOptions.detailModuleKey));
-        detailHtml = buildDetailTableHtml(detailRows, detailColumns, detailOptions.detailModuleKey, detailOptions.emptyMessage);
-      }
+      const detailHtml = getRowDetailHtml(detailOptions, row);
       return (
         `<tr class="row-clickable">${cells}</tr>` +
         `<tr class="row-detail"><td colspan="${columns.length}">${detailHtml}</td></tr>`
@@ -2367,7 +2404,7 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
     })
     .join("");
 
-  if (canExpand) {
+  if (canExpand && !DETAIL_IN_DRAWER) {
     bindMasterDetailToggle(tbody);
     if (typeof detailOptions.afterRender === "function") detailOptions.afterRender(tbody);
   }

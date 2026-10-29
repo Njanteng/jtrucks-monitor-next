@@ -1,3 +1,6 @@
+/* Graphiques : toujours en français (axes et infobulles avec séparateur de milliers), quelle que soit la langue du navigateur. */
+if (typeof Chart !== "undefined") Chart.defaults.locale = "fr-FR";
+
 /**
  * JTrucks Monitor — Helpers Chart.js
  * Palette cohérente avec le design system

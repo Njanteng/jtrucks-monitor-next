@@ -5,9 +5,8 @@ import { useEffect } from "react";
 /**
  * required : redirige vers /login si aucune session (ancienne garde d'index.html)
  * guest    : redirige vers /      si déjà connecté  (ancienne garde de login.html)
- * none     : aucune garde
  */
-export type AuthMode = "required" | "guest" | "none";
+export type AuthMode = "required" | "guest";
 
 const AUTH_SESSION_KEY = "jtm-auth"; // même clé que public/assets/js/api/session.js
 

@@ -2495,7 +2495,15 @@ body.density-compact .data-table td { padding-top: 5px; padding-bottom: 5px; fon
 }
 
 /* Détail d'une ligne (tous les champs) */
-.row-drawer { width: min(420px, 100vw); }
+.row-drawer {
+  width: min(420px, 100vw);
+  /* Bootstrap ne connaît pas la classe « dark-mode » de l'application : on lui donne les couleurs du thème. */
+  --bs-offcanvas-bg: var(--surface, #fff);
+  --bs-offcanvas-color: var(--text-primary, #0F172A);
+  --bs-offcanvas-border-color: var(--border);
+}
+.row-drawer .offcanvas-title { color: var(--text-primary, #0F172A); }
+html.dark-mode .row-drawer .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
 .row-drawer.offcanvas-bottom { width: auto; height: 80vh; border-radius: 16px 16px 0 0; }
 .row-drawer__list { margin: 0; }
 .row-drawer__item { display: grid; grid-template-columns: minmax(110px, 38%) 1fr; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
@@ -2599,8 +2607,6 @@ body.density-compact .data-table td { padding-top: 5px; padding-bottom: 5px; fon
 .alert-chip--danger[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); }
 .alert-chip--warning[aria-pressed="true"] { background: var(--warning); border-color: var(--warning); }
 .alert-filters__type { width: auto; min-width: 190px; max-width: 100%; font-size: 13px; }
-.alert-filters__seen { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
-.alert-filters .btn-link { margin-left: auto; }
 
 /* Lignes */
 .sev-pill {
@@ -2610,7 +2616,6 @@ body.density-compact .data-table td { padding-top: 5px; padding-bottom: 5px; fon
 .sev-pill--danger { background: var(--danger-light); color: var(--danger); }
 .sev-pill--warning { background: var(--warning-light); color: #B45309; }
 html.dark-mode .sev-pill--warning { color: var(--warning); }
-.alert-row.is-seen { opacity: 0.55; }
 .alert-actions { white-space: nowrap; text-align: right; }
 .alert-btn {
   width: 30px; height: 30px; margin-left: 4px;
@@ -2622,7 +2627,6 @@ html.dark-mode .sev-pill--warning { color: var(--warning); }
 .alert-empty i { font-size: 34px; color: var(--success); }
 .alert-empty strong { color: var(--text-primary, #0F172A); }
 @media (max-width: 767.98px) {
-  .alert-filters .btn-link { margin-left: 0; }
   .alert-filters__type { width: 100%; }
   .data-table[data-cards="1"] tbody > tr.alert-row > td.alert-actions { grid-column: 1 / -1; text-align: left; }
   .data-table[data-cards="1"] tbody > tr.alert-row > td.alert-actions::before { display: none; }
@@ -2634,3 +2638,56 @@ table[data-cols="alertes"] td:nth-child(1),
 table[data-cols="alertes"] td:nth-child(4),
 table[data-cols="alertes"] td:nth-child(6),
 table[data-cols="alertes"] td.alert-actions { white-space: nowrap; }
+
+/* Fenêtre d'export : choix « toutes les lignes / page affichée » */
+.pdf-fields-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 10px; font-size: 13px; }
+.pdf-fields-scope[hidden] { display: none; }
+.pdf-fields-scope__label { font-weight: 600; }
+.pdf-fields-scope label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* ═══════════════════════════════════════════════════════════════
+   PANNEAU DE DÉTAIL — export de la fiche et sous-tableaux
+═══════════════════════════════════════════════════════════════ */
+/* Repère « cette ligne a un sous-tableau » : devant la 1re colonne visible (ordinateur et tablette). */
+@media (min-width: 768px) {
+  tr[data-has-detail] > td[data-first]::before {
+    content: "\f45c";
+    font-family: "bootstrap-icons";
+    margin-right: 8px;
+    color: var(--primary);
+    opacity: 0.8;
+    font-size: 13px;
+    vertical-align: -1px;
+  }
+}
+
+.row-drawer .offcanvas-header { gap: 10px; }
+.row-drawer .offcanvas-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row-drawer__export { display: flex; gap: 6px; flex-shrink: 0; }
+.row-drawer__export .btn-refresh { padding: 4px 10px; font-size: 12px; }
+.row-drawer .offcanvas-header .btn-close { margin: 0; }
+
+/* Panneau plus large quand il contient un sous-tableau */
+.row-drawer:has(.row-drawer__section) { width: min(780px, 100vw); }
+
+.row-drawer__details { margin-top: 18px; }
+.row-drawer__section { margin-bottom: 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.row-drawer__section > summary {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px; cursor: pointer; list-style: none;
+  font-size: 13px; font-weight: 700; color: var(--text-primary, #0F172A);
+}
+.row-drawer__section > summary::-webkit-details-marker { display: none; }
+.row-drawer__section > summary::before { content: "\25B8"; display: inline-block; transition: transform 0.15s ease; color: var(--text-muted, #64748B); }
+.row-drawer__section[open] > summary::before { transform: rotate(90deg); }
+.row-drawer__count { margin-left: 2px; padding: 0 8px; border-radius: 999px; background: var(--primary-light); color: var(--primary); font-size: 11px; font-weight: 700; }
+.row-drawer__count:empty { display: none; }
+.row-drawer__section-body { padding: 0 12px 12px; overflow-x: auto; }
+.row-drawer__section-body .detail-table-wrap { margin: 0 0 10px; }
+.row-drawer__section-body .data-table { font-size: 12px; }
+.row-drawer__section-body .detail-title { margin: 10px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: var(--text-muted, #64748B); }
+
+@media (max-width: 767.98px) {
+  .row-drawer__export .btn-refresh { padding: 5px 8px; }
+  .row-drawer__section-body { overflow-x: visible; }
+}

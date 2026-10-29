@@ -1171,7 +1171,8 @@ function renderFacturation() {
     title: "Facturation",
     detailOptions: {
       getDetailRows: (row) => row.facturelignes,
-      detailModuleKey: "facturelignes"
+      detailModuleKey: "facturelignes",
+      drawerTitle: "Lignes de facture"
     }
   });
 
@@ -1250,7 +1251,7 @@ function renderFacturation() {
     csvBtnId: "btn-voyages-a-facturer-csv",
     pdfBtnId: "btn-voyages-a-facturer-pdf",
     title: "Voyages à facturer",
-    detailOptions: { buildDetailHtml: buildVoyagesAFacturerDetailHtml }
+    detailOptions: { buildDetailHtml: buildVoyagesAFacturerDetailHtml, drawerTitle: "Détails du voyage" }
   });
 }
 
@@ -1489,7 +1490,7 @@ function renderGuerite() {
     csvBtnId: "btn-guerite-csv",
     pdfBtnId: "btn-guerite-pdf",
     title: "Guérite",
-    detailOptions: { buildDetailHtml: buildGueriteMaterielDetailHtml }
+    detailOptions: { buildDetailHtml: buildGueriteMaterielDetailHtml, drawerTitle: "Matériels du mouvement" }
   });
 }
 
@@ -1667,7 +1668,7 @@ function renderCaisse() {
     csvBtnId: "btn-caisse-csv",
     pdfBtnId: "btn-caisse-pdf",
     title: "Caisse",
-    detailOptions: { buildDetailHtml: buildCaisseMotifsDetailHtml }
+    detailOptions: { buildDetailHtml: buildCaisseMotifsDetailHtml, drawerTitle: "Motifs" }
   });
 }
 
@@ -2160,6 +2161,7 @@ function renderVoyageApp() {
     // reste strictement inchangé : seul le contenu déplié change.
     detailOptions: {
       buildDetailHtml: buildEvenementsTableHtml,
+      drawerTitle: "Événements",
       afterRender: bindVoyageNestedToggles
     }
   });

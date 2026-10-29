@@ -209,6 +209,7 @@ const PdfFieldsState = {
   rows: [],
   title: "",
   filtersLine: "",
+  scope: null, // { pageRows?: Array, noPeriod?: boolean } — lignes de la page affichée / options d'export
   selected: []
 };
 
@@ -248,6 +249,31 @@ function renderPdfFieldsModalLists() {
   if (confirmBtn) confirmBtn.disabled = PdfFieldsState.selected.length < PdfFieldsState.min;
 }
 
+/**
+ * Choix « Toutes les lignes (N) » / « Page affichée (n) » : proposé seulement si la vue
+ * est paginée (la page affichée contient moins de lignes que le total filtré).
+ */
+function applyFieldsScope() {
+  const box = document.getElementById("pdf-fields-scope");
+  if (!box) return;
+  const page = PdfFieldsState.scope && PdfFieldsState.scope.pageRows;
+  const show = !!page && page.length > 0 && page.length < PdfFieldsState.rows.length;
+  box.hidden = !show;
+  const all = box.querySelector('input[value="all"]');
+  if (all) all.checked = true;
+  const nf = (n) => (typeof formatNumber === "function" ? formatNumber(n) : String(n));
+  document.getElementById("pdf-scope-all").textContent = `(${nf(PdfFieldsState.rows.length)})`;
+  document.getElementById("pdf-scope-page").textContent = show ? `(${nf(page.length)})` : "";
+}
+
+/** Lignes à exporter selon le choix de l'utilisateur dans la fenêtre. */
+function getFieldsScopeRows() {
+  const box = document.getElementById("pdf-fields-scope");
+  const page = PdfFieldsState.scope && PdfFieldsState.scope.pageRows;
+  const chosen = box && !box.hidden ? box.querySelector('input[name="pdf-fields-scope"]:checked') : null;
+  return chosen && chosen.value === "page" && page ? page : PdfFieldsState.rows;
+}
+
 /** Textes de la fenêtre selon le format (PDF : 3 à 8 champs ; CSV : libre). */
 function applyFieldsModalTexts() {
   const isCsv = PdfFieldsState.format === "csv";
@@ -273,16 +299,16 @@ function defaultFieldSelection(headers, tableKey, max) {
 }
 
 /** Ouvre la modale de sélection des champs ; 3 à 8 colonnes, dans l'ordre choisi. */
-function openPdfFieldsModal(headers, rows, title, filtersLine, tableKey) {
-  return openFieldsModal("pdf", headers, rows, title, filtersLine, tableKey);
+function openPdfFieldsModal(headers, rows, title, filtersLine, tableKey, scope) {
+  return openFieldsModal("pdf", headers, rows, title, filtersLine, tableKey, scope);
 }
 
 /** Export CSV : même fenêtre à cases à cocher que le PDF, sans limite de champs. */
-function openCsvFieldsModal(headers, rows, title, tableKey) {
-  return openFieldsModal("csv", headers, rows, title, "", tableKey);
+function openCsvFieldsModal(headers, rows, title, tableKey, scope) {
+  return openFieldsModal("csv", headers, rows, title, "", tableKey, scope);
 }
 
-function openFieldsModal(format, headers, rows, title, filtersLine, tableKey) {
+function openFieldsModal(format, headers, rows, title, filtersLine, tableKey, scope) {
   PdfFieldsState.format = format;
   PdfFieldsState.min = format === "csv" ? 1 : 3;
   PdfFieldsState.max = format === "csv" ? Infinity : 8;
@@ -291,7 +317,9 @@ function openFieldsModal(format, headers, rows, title, filtersLine, tableKey) {
   PdfFieldsState.rows = rows;
   PdfFieldsState.title = title;
   PdfFieldsState.filtersLine = filtersLine;
+  PdfFieldsState.scope = scope || null;
   PdfFieldsState.selected = defaultFieldSelection(headers, tableKey, PdfFieldsState.max);
+  applyFieldsScope();
   applyFieldsModalTexts();
   renderPdfFieldsModalLists();
 
@@ -399,12 +427,24 @@ function initPdfFieldsModal() {
       window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
     }
     const selectedHeaders = PdfFieldsState.selected.map((i) => PdfFieldsState.headers[i]);
-    const selectedRows = PdfFieldsState.rows.map((row) => PdfFieldsState.selected.map((i) => row[i]));
+    const baseRows = getFieldsScopeRows(); // toutes les lignes filtrées, ou la page affichée
+    const pageOnly = baseRows !== PdfFieldsState.rows;
+    const selectedRows = baseRows.map((row) => PdfFieldsState.selected.map((i) => row[i]));
     if (PdfFieldsState.format === "csv") {
-      downloadCsvRows(selectedHeaders, selectedRows, PdfFieldsState.title);
+      downloadCsvRows(selectedHeaders, selectedRows, PdfFieldsState.title, {
+        noPeriod: !!(PdfFieldsState.scope && PdfFieldsState.scope.noPeriod)
+      });
       return;
     }
-    await generateAndDownloadPdf(selectedHeaders, selectedRows, PdfFieldsState.title, PdfFieldsState.filtersLine);
+    // Pied du PDF : le nombre de lignes exportées suit le choix (toutes / page affichée).
+    const n = selectedRows.length;
+    const filtersLine = pageOnly
+      ? PdfFieldsState.filtersLine.replace(
+          /[\d\s\u202f\u00a0]+(ligne|alerte)s? exportée?s?/,
+          `${formatNumber(n)} $1${n > 1 ? "s" : ""} exportée${n > 1 ? "s" : ""} (page affichée)`
+        )
+      : PdfFieldsState.filtersLine;
+    await generateAndDownloadPdf(selectedHeaders, selectedRows, PdfFieldsState.title, filtersLine);
   });
 }
 

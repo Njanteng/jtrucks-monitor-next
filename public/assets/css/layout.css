@@ -271,25 +271,6 @@
   border-color: var(--border-hover);
 }
 
-.breadcrumb-trail {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.breadcrumb-trail .sep {
-  opacity: 0.5;
-}
-
-.breadcrumb-trail .current {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
 .topbar__right {
   display: flex;
   align-items: center;
@@ -558,9 +539,6 @@
     padding: 0 6px;
   }
 
-  .breadcrumb-trail {
-    font-size: 12px;
-  }
 
   .app-footer {
     flex-direction: column;
