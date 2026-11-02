@@ -41,6 +41,12 @@ function startOfQuarter(d = new Date()) {
   return new Date(d.getFullYear(), q, 1);
 }
 
+/** Dernier jour du trimestre (31 mars, 30 juin, 30 sept. ou 31 déc.), quel que soit le mois courant. */
+function endOfQuarter(d = new Date()) {
+  const start = startOfQuarter(d);
+  return new Date(start.getFullYear(), start.getMonth() + 3, 0);
+}
+
 function startOfSemester(d = new Date()) {
   const m = d.getMonth() < 6 ? 0 : 6;
   return new Date(d.getFullYear(), m, 1);
@@ -174,16 +180,77 @@ function getPeriodDisplayLabel(now = new Date()) {
       return range(subtract(day), new Date(end.getFullYear(), end.getMonth(), end.getDate() + (6 - day)));
     }
     case "Ce mois": return range(startOfMonth(end), new Date(end.getFullYear(), end.getMonth() + 1, 0));
-    case "Ce trimestre": return range(startOfQuarter(end), new Date(end.getFullYear(), end.getMonth() + 3, 0));
+    case "Ce trimestre": return range(startOfQuarter(end), endOfQuarter(end));
     case "Ce semestre": return range(startOfSemester(end), new Date(end.getFullYear(), startOfSemester(end).getMonth() + 6, 0));
     case "Cette année": return range(startOfYear(end), new Date(end.getFullYear(), 11, 31));
     default: return PeriodState.label;
   }
 }
 
+/**
+ * Plage {from, to} (dates locales) de la période sélectionnée ; from = to pour un seul jour.
+ * Mêmes bornes que getPeriodDisplayLabel() (un test vérifie leur cohérence). null si inconnue.
+ */
+function getPeriodRange(now = new Date()) {
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const subtract = (days) => new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
+  if (PeriodState.customFrom && PeriodState.customTo) {
+    const from = localDateFromIso(PeriodState.customFrom);
+    const to = localDateFromIso(PeriodState.customTo);
+    if (from && to) return { from, to };
+  }
+  switch (PeriodState.label) {
+    case "Aujourd'hui": return { from: end, to: end };
+    case "Hier": return { from: subtract(1), to: subtract(1) };
+    case "7 derniers jours": return { from: subtract(6), to: end };
+    case "30 derniers jours": return { from: subtract(29), to: end };
+    case "Cette semaine": {
+      const day = (end.getDay() + 6) % 7;
+      return { from: subtract(day), to: new Date(end.getFullYear(), end.getMonth(), end.getDate() + (6 - day)) };
+    }
+    case "Ce mois": return { from: startOfMonth(end), to: new Date(end.getFullYear(), end.getMonth() + 1, 0) };
+    case "Ce trimestre": return { from: startOfQuarter(end), to: endOfQuarter(end) };
+    case "Ce semestre": return { from: startOfSemester(end), to: new Date(end.getFullYear(), startOfSemester(end).getMonth() + 6, 0) };
+    case "Cette année": return { from: startOfYear(end), to: new Date(end.getFullYear(), 11, 31) };
+    default: return null;
+  }
+}
+
+/**
+ * Dates COURTES pour le bouton de période sur mobile :
+ *   un jour            « 29 oct. »
+ *   même mois          « 26 – 29 oct. »
+ *   mois différents    « 30 sept. – 29 oct. »
+ *   autre année        « 1 – 20 oct. 2025 » (l'année n'apparaît que si ce n'est pas l'année en cours)
+ *   plusieurs années   « 30/12/25 – 05/01/26 »
+ */
+function getPeriodShortDates(now = new Date()) {
+  const range = getPeriodRange(now);
+  if (!range) return "";
+  const { from, to } = range;
+  const short = (d) => d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const numeric = (d) => d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+  if (from.getFullYear() !== to.getFullYear()) return `${numeric(from)} – ${numeric(to)}`;
+  const year = from.getFullYear() !== now.getFullYear() ? ` ${from.getFullYear()}` : "";
+  if (from.getTime() === to.getTime()) return `${short(from)}${year}`;
+  if (from.getMonth() === to.getMonth()) return `${from.getDate()} – ${short(to)}${year}`;
+  return `${short(from)} – ${short(to)}${year}`;
+}
+
+/** Contenu du bouton de période sur mobile : nom de la période + dates courtes. */
+function updatePeriodButton() {
+  const name = document.getElementById("period-name");
+  const dates = document.getElementById("period-dates");
+  if (!name || !dates) return;
+  const custom = !!(PeriodState.customFrom && PeriodState.customTo);
+  name.textContent = custom ? "Personnalisé" : PeriodState.label;
+  dates.textContent = getPeriodShortDates();
+}
+
 function updatePeriodDisplays() {
   const text = getPeriodDisplayLabel();
   document.querySelectorAll(".period-context span").forEach((el) => { el.textContent = text; });
+  updatePeriodButton();
 }
 
 function initPeriodDisplays() {

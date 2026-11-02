@@ -1362,3 +1362,147 @@ test("plus aucun lien vers la landing page ni le contact (connexion et tableau d
   await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
   expect(requests.filter((u) => /contact|landing/i.test(u))).toEqual([]);
 });
+
+// ───────── Période affichée sur mobile (dates courtes) ─────────
+
+const PRESETS = ["Aujourd'hui", "Hier", "7 derniers jours", "30 derniers jours", "Cette semaine", "Ce mois", "Ce trimestre", "Ce semestre", "Cette année"];
+const norm = (t: string) => t.replace(/[\u00a0\u202f]/g, " ").trim();
+
+test("période : dates courtes (un jour, même mois, mois différents, autre année, plusieurs années)", async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate((presets) => {
+    const w = window as any, now = new Date(2026, 9, 29); // jeudi 29 octobre 2026
+    const out: Record<string, string> = {};
+    for (const l of presets) { w.setPeriodFromLabel(l); out[l] = w.getPeriodShortDates(now); }
+    const custom = (a: string, b: string) => { w.setPeriodFromLabel("Personnalisé", a, b); return w.getPeriodShortDates(now); };
+    out["perso même mois"] = custom("2026-10-01", "2026-10-20");
+    out["perso un jour"] = custom("2026-10-05", "2026-10-05");
+    out["perso mois différents"] = custom("2026-09-25", "2026-10-20");
+    out["perso année passée"] = custom("2025-10-01", "2025-10-20");
+    out["perso plusieurs années"] = custom("2025-12-30", "2026-01-05");
+    w.setPeriodFromLabel("Aujourd'hui");
+    return out;
+  }, PRESETS);
+  const n = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, norm(v)]));
+  expect(n).toEqual({
+    "Aujourd'hui": "29 oct.", "Hier": "28 oct.", "7 derniers jours": "23 – 29 oct.", "30 derniers jours": "30 sept. – 29 oct.",
+    "Cette semaine": "26 oct. – 1 nov.", "Ce mois": "1 – 31 oct.", "Ce trimestre": "1 oct. – 31 déc.",
+    "Ce semestre": "1 juil. – 31 déc.", "Cette année": "1 janv. – 31 déc.",
+    "perso même mois": "1 – 20 oct.", "perso un jour": "5 oct.", "perso mois différents": "25 sept. – 20 oct.",
+    "perso année passée": "1 – 20 oct. 2025", "perso plusieurs années": "30/12/25 – 05/01/26",
+  });
+});
+
+test("période : « Ce trimestre » se termine à la fin du trimestre, quel que soit le mois courant", async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate(() => {
+    const w = window as any;
+    w.setPeriodFromLabel("Ce trimestre");
+    const at = (y: number, m: number, d: number) => { const n = new Date(y, m, d); return { label: w.getPeriodDisplayLabel(n), short: w.getPeriodShortDates(n) }; };
+    const out = { janv: at(2026, 0, 15), fevr: at(2026, 1, 10), mars: at(2026, 2, 31), avril: at(2026, 3, 1), mai: at(2026, 4, 20), nov: at(2026, 10, 15), dec: at(2026, 11, 31) };
+    w.setPeriodFromLabel("Aujourd'hui");
+    return out;
+  });
+  const n = (t: string) => norm(t);
+  expect([r.janv, r.fevr, r.mars].map((x) => [n(x.label), n(x.short)])).toEqual(Array(3).fill(["Du 01/01/2026 au 31/03/2026", "1 janv. – 31 mars"]));
+  expect([r.avril, r.mai].map((x) => [n(x.label), n(x.short)])).toEqual(Array(2).fill(["Du 01/04/2026 au 30/06/2026", "1 avr. – 30 juin"]));
+  expect([r.nov, r.dec].map((x) => [n(x.label), n(x.short)])).toEqual(Array(2).fill(["Du 01/10/2026 au 31/12/2026", "1 oct. – 31 déc."])); // avant : « au 31/01/2027 » en novembre
+});
+
+test("période : la plage des dates courtes reste cohérente avec le libellé complet existant", async ({ page }) => {
+  await openApp(page);
+  const mismatches = await page.evaluate((presets) => {
+    const w = window as any, bad: string[] = [];
+    for (const now of [new Date(2026, 9, 29), new Date(2026, 10, 15), new Date(2026, 1, 10)])
+    for (const l of [...presets, "Personnalisé"]) {
+      if (l === "Personnalisé") w.setPeriodFromLabel(l, "2026-09-25", "2026-10-20"); else w.setPeriodFromLabel(l);
+      const label = w.getPeriodDisplayLabel(now), r = w.getPeriodRange(now), f = (d: Date) => w.formatPeriodDate(d);
+      const expected = l === "Aujourd'hui" || l === "Hier" ? w.formatPeriodDate(r.from, true) : `Du ${f(r.from)} au ${f(r.to)}`;
+      if (label !== expected) bad.push(`${now.toDateString()} ${l}: « ${label} » ≠ « ${expected} »`);
+    }
+    w.setPeriodFromLabel("Aujourd'hui");
+    return bad;
+  }, PRESETS);
+  expect(mismatches).toEqual([]);
+});
+
+test("mobile : le bouton de période affiche le nom et les dates courtes (320 à 430 px)", async ({ page }) => {
+  await openApp(page);
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(400); // la mise en page mobile (menu replié) se stabilise après le redimensionnement
+    for (const preset of [...PRESETS, "Personnalisé"]) {
+      await page.evaluate((l) => {
+        const w = window as any;
+        if (l === "Personnalisé") w.applyPeriod("2025-12-30 → 2026-01-05", "2025-12-30", "2026-01-05"); else w.applyPeriod(l);
+      }, preset);
+      const m = await page.evaluate(() => {
+        const q = (s: string) => document.querySelector(s) as HTMLElement;
+        const r = (s: string) => q(s).getBoundingClientRect();
+        const name = q("#period-name"), dates = q("#period-dates");
+        return {
+          nameText: name.textContent, datesText: dates.textContent,
+          mobileShown: getComputedStyle(q(".period-btn__mobile")).display !== "none", fullLabelHidden: getComputedStyle(q("#period-label")).display === "none",
+          nameCut: name.scrollWidth > name.clientWidth + 1, datesCut: dates.scrollWidth > dates.clientWidth + 1,
+          btn: { l: r("#period-btn").left, r: r("#period-btn").right, h: r("#period-btn").height }, toggleRight: r("#sidebar-toggle").right, userLeft: r("#btn-user-menu").left,
+          overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,
+        };
+      });
+      const tag = `${width}px · ${preset}`;
+      expect(m.mobileShown, tag).toBe(true);
+      expect(m.fullLabelHidden, tag).toBe(true);
+      expect(m.nameText, tag).toBe(preset === "Personnalisé" ? "Personnalisé" : preset);
+      expect(norm(m.datesText || ""), tag).toMatch(/\d/); // des dates sont bien affichées
+      expect(m.nameCut, tag).toBe(false); // le nom n'est jamais tronqué
+      expect(m.datesCut, tag).toBe(false); // ni les dates courtes
+      expect(m.btn.h, tag).toBe(40);
+      expect(m.btn.l, tag).toBeGreaterThanOrEqual(m.toggleRight); // ne recouvre pas le bouton de menu
+      expect(m.btn.r, tag).toBeLessThanOrEqual(m.userLeft); // ne recouvre pas l'avatar
+      expect(m.overflowX, tag).toBe(false); // pas de défilement horizontal de la page
+    }
+  }
+});
+
+test("mobile : choix d'une période dans la liste, puis retour par l'adresse partagée", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openApp(page);
+  await expect(page.locator("#period-name")).toHaveText("Aujourd'hui");
+  await page.click("#period-btn");
+  const dd = await page.locator("#period-dropdown").boundingBox();
+  expect(dd!.x).toBeGreaterThanOrEqual(0);
+  expect(dd!.x + dd!.width).toBeLessThanOrEqual(390); // la liste tient dans l'écran
+  await page.click('#period-dropdown [data-period="7 derniers jours"]');
+  await loaded(page);
+  await expect(page.locator("#period-name")).toHaveText("7 derniers jours");
+  const expected = norm(await page.evaluate(() => (window as any).getPeriodShortDates()));
+  expect(norm((await page.locator("#period-dates").textContent()) || "")).toBe(expected);
+  expect(expected).toMatch(/–/); // une plage, pas un seul jour
+  // adresse partagée : la période est restaurée avec ses dates
+  await page.goto("/#tab=statistiques&p=Hier");
+  await page.waitForFunction(() => typeof (window as any).initNavigation === "function");
+  await expect(page.locator("#period-name")).toHaveText("Hier");
+  expect(norm((await page.locator("#period-dates").textContent()) || "")).toBe(norm(await page.evaluate(() => (window as any).getPeriodShortDates())));
+});
+
+test("période : ordinateur inchangé (libellé seul, pas de dates courtes) ; mode sombre lisible sur mobile", async ({ page }) => {
+  await openApp(page);
+  await expect(page.locator("#period-label")).toBeVisible();
+  await expect(page.locator("#period-label")).toHaveText("Aujourd'hui");
+  await expect(page.locator(".period-btn__mobile")).toBeHidden();
+  await page.setViewportSize({ width: 700, height: 800 }); // tablette étroite : libellé complet comme avant
+  await expect(page.locator("#period-label")).toBeVisible();
+  await expect(page.locator(".period-btn__mobile")).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.evaluate(() => document.documentElement.classList.add("dark-mode"));
+  const colors = () => page.evaluate(() => ({
+    name: getComputedStyle(document.getElementById("period-name")!).color,
+    dates: getComputedStyle(document.getElementById("period-dates")!).color,
+    bg: getComputedStyle(document.getElementById("period-btn")!).backgroundColor,
+  }));
+  // le bouton a une transition de 0,2 s : on attend la couleur finale
+  await expect.poll(async () => lum((await colors()).bg)).toBeLessThan(80); // fond sombre
+  const c = await colors();
+  expect(lum(c.name)).toBeGreaterThan(150); // texte clair sur fond sombre
+  expect(lum(c.dates)).toBeGreaterThan(90);
+});

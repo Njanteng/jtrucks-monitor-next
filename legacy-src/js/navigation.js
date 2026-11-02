@@ -218,6 +218,7 @@ function initPeriodSelector() {
   });
 
   if (label) label.textContent = currentPeriod;
+  if (typeof updatePeriodButton === "function") updatePeriodButton();
 }
 
 function applyPeriod(period, from, to) {

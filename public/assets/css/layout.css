@@ -306,6 +306,9 @@
   color: var(--primary);
 }
 
+/* Texte du bouton sur mobile (nom + dates courtes) : masqué sur tablette et ordinateur. */
+.period-btn__mobile { display: none; }
+
 .period-dropdown {
   position: absolute;
   top: calc(100% + 6px);
@@ -527,8 +530,53 @@
     gap: 8px;
   }
 
+  /* Mobile : le bouton affiche le nom de la période et, dessous, ses dates courtes. */
   .period-btn span.label {
     display: none;
+  }
+
+  .period-btn {
+    height: 40px;
+    gap: 6px;
+    padding: 0 10px;
+    /* jamais plus large que la place restante : marges 12+12, menu 36, avatar 61, 2 écarts de 8 */
+    max-width: calc(100vw - 137px);
+  }
+
+  .period-btn__mobile {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    line-height: 1.2;
+    text-align: left;
+  }
+
+  .period-btn__name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .period-btn__dates {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  .period-btn__name,
+  .period-btn__dates {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .period-btn:hover .period-btn__name,
+  .period-btn.open .period-btn__name,
+  .period-btn:hover .period-btn__dates,
+  .period-btn.open .period-btn__dates {
+    color: var(--primary);
   }
 
   .topbar__user-meta {
