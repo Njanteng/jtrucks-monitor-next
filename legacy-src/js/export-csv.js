@@ -73,15 +73,17 @@ function downloadCsvRows(headers, rows, title, options = {}) {
     type: "text/csv;charset=utf-8;"
   });
 
-  const now = new Date();
-  // Nom du fichier : titre _ période affichée _ date du jour (la vue exportée se reconnaît au nom).
-  const periodLabel = !options.noPeriod && typeof getPeriodLabel === "function" ? getPeriodLabel() : "";
-  const filename = [csvSlug(title), csvSlug(periodLabel), now.toISOString().slice(0, 10)].filter(Boolean).join("_") + ".csv";
+  saveBlobAs(blob, exportFileName(title, "csv", options));
+}
 
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
+/**
+ * Nom des fichiers exportés (CSV, Excel, Word) : titre _ période affichée _ date du jour,
+ * ex. `commandes_hier_2026-10-27.xlsx` (la vue exportée se reconnaît au nom).
+ * @param {{noPeriod?: boolean}} [options] noPeriod : sans la période (ex. alertes)
+ */
+function exportFileName(title, ext, options = {}) {
+  const periodLabel = !options.noPeriod && typeof getPeriodLabel === "function" ? getPeriodLabel() : "";
+  return [csvSlug(title), csvSlug(periodLabel), new Date().toISOString().slice(0, 10)].filter(Boolean).join("_") + "." + ext;
 }
 
 /**

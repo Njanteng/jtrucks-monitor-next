@@ -27,9 +27,14 @@
     true
   );
 
-  // ---------- 2. Bouton occupé pendant la génération d'un PDF ----------
+  // ---------- 2. Bouton occupé pendant la génération d'un fichier (PDF, Word, Excel) ----------
   let lastButton = null;
-  document.addEventListener("click", (e) => { lastButton = e.target.closest("button"); }, true);
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    // Choix d'un format dans un menu « Exporter » : c'est le bouton du menu qui devient occupé.
+    const menu = btn && btn.closest(".export-menu");
+    lastButton = menu && btn.matches(".export-menu__item") ? menu.querySelector(".export-menu__toggle") : btn;
+  }, true);
 
   function setBusy(btn, on) {
     if (!btn) return;
@@ -37,7 +42,11 @@
     btn.disabled = on;
     btn.setAttribute("aria-busy", on ? "true" : "false");
   }
-  ["generateAndDownloadPdf", "generateFacturationPdf", "exportFichePdf"].forEach((name) => {
+  [
+    "generateAndDownloadPdf", "generateFacturationPdf", "exportFichePdf",
+    "generateAndDownloadDocx", "generateFacturationDocx", "exportFicheDocx",
+    "downloadXlsxRows", "exportFicheXlsx"
+  ].forEach((name) => {
     const original = globalThis[name];
     if (typeof original !== "function") return;
     globalThis[name] = async function (...args) {

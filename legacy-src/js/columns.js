@@ -234,10 +234,11 @@ const ColumnManager = (() => {
   // ───────────────── Bouton « Colonnes » ─────────────────
   function mountButton(t) {
     const panel = t.table.closest(".panel");
-    // Boutons d'export du panneau (ids btn-…-csv / btn-…-pdf) : « Colonnes » se place juste avant.
+    // Menu « Exporter » (ou, avant sa création, boutons btn-…-csv / btn-…-pdf) : « Colonnes » se place juste avant.
     const anchor =
       panel &&
-      panel.querySelector('.panel__header [id^="btn-"][id$="-csv"], .panel__header [id^="btn-"][id$="-pdf"], [data-csv-table], [data-pdf-table]');
+      (panel.querySelector(".panel__header .export-menu") ||
+        panel.querySelector('.panel__header [id^="btn-"][id$="-csv"], .panel__header [id^="btn-"][id$="-pdf"], [data-csv-table], [data-pdf-table]'));
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn-refresh col-tools__btn";
@@ -420,19 +421,19 @@ const ColumnManager = (() => {
     drawerEl.innerHTML = `
       <div class="offcanvas-header">
         <h5 class="offcanvas-title" id="row-drawer-title">Détail</h5>
-        <div class="row-drawer__export" role="group" aria-label="Exporter cette fiche">
-          <button type="button" class="btn-refresh" data-fiche="csv" aria-label="Exporter cette fiche en CSV" title="Exporter cette fiche (champs et détails) en CSV"><i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV</button>
-          <button type="button" class="btn-refresh" data-fiche="pdf" aria-label="Exporter cette fiche en PDF" title="Exporter cette fiche (champs et détails) en PDF"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</button>
+        <div class="dropdown export-menu row-drawer__export" title="Exporter cette fiche (champs et détails)">
+          ${exportMenuHtml("btn-refresh", "Exporter cette fiche")}
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Fermer"></button>
       </div>
       <div class="offcanvas-body"><dl class="row-drawer__list"></dl><div class="row-drawer__details"></div></div>`;
+    // Fiche : champs de la ligne + sous-tableaux, dans le format choisi.
+    const FICHE_EXPORTS = { csv: exportFicheCsv, xlsx: exportFicheXlsx, pdf: exportFichePdf, docx: exportFicheDocx };
     drawerEl.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-fiche]");
-      if (!btn) return;
-      const fiche = collectFicheFromDrawer();
-      if (btn.dataset.fiche === "csv") exportFicheCsv(fiche);
-      else exportFichePdf(fiche);
+      const item = e.target.closest("[data-export-format]");
+      if (!item) return;
+      closeExportMenu(item.closest(".export-menu"));
+      FICHE_EXPORTS[item.dataset.exportFormat](collectFicheFromDrawer());
     });
     document.body.appendChild(drawerEl);
     drawerInstance = window.bootstrap ? window.bootstrap.Offcanvas.getOrCreateInstance(drawerEl) : null;
@@ -461,22 +462,51 @@ const ColumnManager = (() => {
     drawerInstance.show();
   }
 
+  // Listes déjà affichées par le détail propre au module (sous-tableau dédié).
+  const MODULE_DETAIL_LISTS = new Set(["evenements", "facturelignes", "infos_motifs", "materiel"]);
+
+  /**
+   * Listes d'objets de la ligne (briefings, pièces…) qui ne tiennent pas dans une
+   * cellule : chacune devient un sous-tableau du panneau, colonnes = tous ses champs.
+   */
+  function genericListSections(row) {
+    return Object.keys(row)
+      .filter((k) => !k.startsWith("_") && !MODULE_DETAIL_LISTS.has(k.toLowerCase()))
+      .filter((k) => Array.isArray(row[k]) && row[k].some((x) => x && typeof x === "object"))
+      .map((k) => {
+        const items = row[k].filter((x) => x && typeof x === "object" && !Array.isArray(x));
+        const cols = collectDynamicColumns(items, "liste");
+        return { title: humanizeFieldKey(k), html: buildDetailTableHtml(items, cols, "liste", "Aucun élément") };
+      });
+  }
+
   /** Sous-tableau(x) de la ligne, construit à l'ouverture (Facturation, Caisse, Guérite, Voyage…). */
   function renderDrawerDetails(tr) {
     const holder = drawerEl.querySelector(".row-drawer__details");
     holder.innerHTML = "";
     const tbody = tr.parentElement;
     const opts = tbody && tbody.__detailOptions;
-    const row = opts && tbody.__rows && tbody.__rows[Number(tr.dataset.rowIdx)];
-    if (!opts || !row) return;
+    const row = tbody && tbody.__rows && tbody.__rows[Number(tr.dataset.rowIdx)];
+    if (!row) return;
 
-    let html = "";
-    try { html = getRowDetailHtml(opts, row); } catch (e) { console.warn("Détail indisponible :", e.message); return; }
-    const title = opts.drawerTitle || "Détails";
-    holder.innerHTML = `<details class="row-drawer__section" open>
-      <summary><span class="row-drawer__section-name">${esc(title)}</span><span class="row-drawer__count"></span></summary>
-      <div class="row-drawer__section-body">${html}</div></details>`;
-    const body = holder.querySelector(".row-drawer__section-body");
+    const sections = [];
+    if (opts) {
+      try {
+        sections.push({ title: opts.drawerTitle || "Détails", html: getRowDetailHtml(opts, row) });
+      } catch (e) { console.warn("Détail indisponible :", e.message); }
+    }
+    try { sections.push(...genericListSections(row)); } catch (e) { console.warn("Listes indisponibles :", e.message); }
+    sections.forEach((s) => renderDrawerSection(holder, s.title, s.html));
+  }
+
+  function renderDrawerSection(holder, title, html) {
+    const sec = document.createElement("details");
+    sec.className = "row-drawer__section";
+    sec.open = true;
+    sec.innerHTML = `<summary><span class="row-drawer__section-name">${esc(title)}</span><span class="row-drawer__count"></span></summary>
+      <div class="row-drawer__section-body">${html}</div>`;
+    holder.appendChild(sec);
+    const body = sec.querySelector(".row-drawer__section-body");
 
     // Titre déjà porté par le sous-tableau lui-même (ex. « MOTIFS ») : pas de doublon.
     body.querySelectorAll(".detail-title").forEach((el) => {
@@ -492,8 +522,9 @@ const ColumnManager = (() => {
       );
       table.dataset.cards = labels.length >= 4 ? "1" : "0";
     });
-    const n = Array.from(body.querySelectorAll("table > tbody > tr:not(.row-detail)")).filter((r) => !r.closest(".row-detail")).length;
-    holder.querySelector(".row-drawer__count").textContent = n ? String(n) : "";
+    const n = Array.from(body.querySelectorAll("table > tbody > tr:not(.row-detail)"))
+      .filter((r) => !r.closest(".row-detail") && !r.querySelector(".empty-state, .detail-empty")).length;
+    sec.querySelector(".row-drawer__count").textContent = n ? String(n) : "";
   }
 
   function onRowActivate(e) {

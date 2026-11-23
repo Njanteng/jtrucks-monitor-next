@@ -50,10 +50,7 @@ function exportFicheCsv(fiche) {
     sec.rows.forEach((r) => lines.push(line(r)));
   });
   const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = ficheFileName(fiche, "csv");
-  a.click();
+  saveBlobAs(blob, ficheFileName(fiche, "csv"));
 }
 
 async function exportFichePdf(fiche) {

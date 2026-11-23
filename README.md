@@ -41,8 +41,9 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 | `api/formsolution.js` | Chargement des vues : échecs partiels signalés (sections concernées), échec total = vraie erreur ; **cache par période** (5 min) : revenir sur une période déjà chargée est instantané ; « Actualiser » force le rechargement |
 | `state.js` | Onglet et période dans l'URL (`#tab=statistiques&p=Hier`), bouton précédent/suivant, période et menu replié mémorisés (localStorage) |
 | `toast.js` | Notifications (remplacent les `alert()`), classes `app-toast*` (Bootstrap a déjà une `.toast` masquée) |
-| `columns.js` | **Tableaux** : colonnes prioritaires par tableau (8 sur grand écran, 7 sur ordinateur, 6 sur tablette, 4 sur mobile), bouton « Colonnes » (choix mémorisé par tableau), densité confortable/compact, 1re colonne figée, cartes sous 768 px, clic sur une ligne = panneau avec tous les champs, taille de page 25/50/100 |
-| `ux.js` | Délai de frappe (200 ms) sur les recherches/filtres, bouton occupé pendant la génération d'un PDF, lien d'évitement, touche Échap |
+| `columns.js` | **Tableaux** : colonnes prioritaires par tableau (8 sur grand écran, 7 sur ordinateur, 6 sur tablette, 4 sur mobile), bouton « Colonnes » (choix mémorisé par tableau), densité confortable/compact, 1re colonne figée, cartes sous 768 px, clic sur une ligne = panneau avec tous les champs et toutes les listes de la ligne, taille de page 25/50/100 |
+| `export-menu.js`, `export-xlsx.js`, `export-docx.js`, `zip.js` | Menu « Exporter ▾ » (CSV, Excel, PDF, Word), génération Excel et Word |
+| `ux.js` | Délai de frappe (200 ms) sur les recherches/filtres, bouton occupé pendant la génération d'un PDF, d'un document Word ou d'un fichier Excel, lien d'évitement, touche Échap |
 
 Le CSS correspondant est à la fin de `public/assets/css/components.css`. Tout respecte le mode sombre et « réduire les animations ».
 
@@ -70,13 +71,29 @@ Onglet du menu Supervision (après Exploitation), avec pastille du nombre d'aler
 
 Les seuils se règlent dans `ALERT_THRESHOLDS` (haut de `alerts.js`). Chaque règle est isolée : une donnée inattendue n'empêche pas les autres. Le tableau est paginé comme les autres (25 / 50 / 100 lignes) et ses exports reprennent toutes les alertes du filtre affiché. Il n'y a pas de marquage « vue / non vue ».
 
+## Tableaux : tous les champs des vues
+
+- **Chaque champ renvoyé par une vue FormSolution devient une colonne** du tableau du module (tableau principal, fenêtres KPI, Explorateur filtré) : `addRemainingViewFields()` (`api/formsolution.js`) garde, en plus des champs historiques de `VIEW_FIELD_MAPS`, tous les autres champs de la vue :
+  - sous-objet mis à plat : `commande.Client.adresse` → colonne « Client › Adresse » (libellés dans `VIEW_EXTRA_LABELS`) ;
+  - liste de valeurs simples → texte « a, b, c » ;
+  - **liste d'objets** (événements, matériel, motifs, briefings…) → jamais en colonne : sous-tableau dans le **panneau de détail** de la ligne (les listes sans détail dédié, ex. briefings, y sont ajoutées automatiquement).
+- Les nouveaux champs sont **proposés dans « Colonnes »** et dans le choix des champs à exporter ; les colonnes affichées par défaut restent les prioritaires.
+- Colonnes fusionnées conservées (CLIENT = code + nom, Émetteur/Bénéficiaire en Caisse) **et** champs séparés disponibles (« Code client », « Nom client », « Débiteur Nom », « Bénéficiaire Nom »).
+- Restent cachés : champs techniques (`uuid`, `application`, `workflowStatus`, `step`, `status` — `DYNAMIC_COLUMNS_EXCLUDED`, `tables.js`) et « Référence » quand elle répète le N° (voyage, commande, facture) sur toutes les lignes.
+- Employés et Parc de véhicules : colonnes prioritaires puis tous les autres champs des fiches Administration (`withAllSourceFields`, `apps.js`).
+
 ## Tableaux : colonnes prioritaires et exports
 
 - Les colonnes par défaut de chaque tableau sont définies dans `PRIORITIES` (`legacy-src/js/columns.js`) : liste **ordonnée** de motifs (par libellé ou nom de champ) ; l'ordre = priorité, les 4 premiers restent affichés sur mobile. Un motif sans correspondance est ignoré ; moins de 4 correspondances → on complète avec les premières colonnes. Pour changer les colonnes d'un tableau, modifier sa ligne dans `PRIORITIES` (clé = id du `<tbody>` sans `tbody-`).
 - `ColumnManager.describe()` (console du navigateur) liste, pour chaque tableau, ses colonnes et celles affichées.
 - Les colonnes masquées restent dans le DOM : recherche, tri et exports les voient.
-- **Panneau de détail commun** (`columns.js`) : un clic sur une ligne ouvre ses champs ; pour les tableaux à sous-tableaux (Facturation → lignes de facture, Voyages à facturer, Guérite → matériel, Caisse → motifs, Voyage → événements puis actions), le sous-tableau s'affiche dans le même panneau, construit à l'ouverture. `DETAIL_IN_DRAWER` (`tables.js`) permet de revenir à l'ancien dépliement sous la ligne. Les boutons CSV / PDF du panneau exportent **la ligne et ses détails** (`export-fiche.js`).
-- **Exports CSV et PDF** : une même fenêtre à cases à cocher (présélection = colonnes affichées ; « Tout cocher » / « Colonnes affichées » / « Aucune » ; CSV sans limite, PDF de 3 à 8 champs ; l'ordre de sélection = ordre des colonnes du fichier). L'export reprend la vue affichée (recherche, filtres, tri, **toutes les pages**) ; « Page affichée » permet de n'exporter que la page courante. Le CSV contient des **nombres bruts** (sans séparateur de milliers ni unité, exploitables par Excel) et son nom contient la période : `commandes_hier_2026-10-27.csv`.
+- **Panneau de détail commun** (`columns.js`) : un clic sur une ligne ouvre ses champs ; pour les tableaux à sous-tableaux (Facturation → lignes de facture, Voyages à facturer, Guérite → matériel, Caisse → motifs, Voyage → événements puis actions), le sous-tableau s'affiche dans le même panneau, construit à l'ouverture. `DETAIL_IN_DRAWER` (`tables.js`) permet de revenir à l'ancien dépliement sous la ligne. Le menu « Exporter » du panneau exporte **la ligne et ses détails** en CSV, Excel, PDF ou Word (`export-fiche.js`, `export-xlsx.js`, `export-docx.js`).
+- **Un seul bouton « Exporter ▾ » par tableau** (et dans le panneau de détail) avec quatre formats : **CSV**, **Excel**, **PDF**, **Word** (`export-menu.js`). Les anciens boutons CSV/PDF restent dans la page, masqués : le menu les déclenche (Excel passe par le bouton CSV, Word par le bouton PDF, via `ExportFormat`), si bien que chaque tableau garde sa logique d'export.
+- **Une même fenêtre à cases à cocher** pour les quatre formats (présélection = colonnes affichées ; « Tout cocher » / « Colonnes affichées » / « Aucune » ; au moins 1 champ et aucun maximum pour les quatre formats — en PDF / Word, la police du tableau se réduit au-delà de 8 colonnes, jusqu'à 6 pt (`exportTableStyle`) ; l'ordre de sélection = ordre des colonnes du fichier). L'export reprend la vue affichée (recherche, filtres, tri, **toutes les pages**) ; « Page affichée » permet de n'exporter que la page courante. Nom du fichier avec la période : `commandes_hier_2026-10-27.xlsx`.
+- **CSV** : nombres bruts (sans séparateur de milliers ni unité).
+- **Excel** (`export-xlsx.js`) : vrai `.xlsx`, nombres et dates **reconnus par Excel** (l'unité reste dans le format : 1 250 000 FCFA affiché, 1250000 calculé), téléphones/références/identifiants en texte, en-tête bleu, filtre automatique, 1re ligne figée. La fiche donne une feuille « Fiche » + une feuille par sous-tableau.
+- **Word** (`export-docx.js`) : même mise en page que le PDF (papier à en-tête Groupe Magnong en fond de chaque page, mêmes marges, titre, date, filtres, en-tête de tableau répété, « Page X / Y », paysage dès 6 colonnes, police réduite au-delà de 8), document modifiable. Facturation : facture par facture avec ses lignes, comme le PDF Facturation.
+- Excel et Word sont générés dans le navigateur **sans librairie** (XML Office + `zip.js`, compression native `CompressionStream`).
 
 ## Limites connues
 

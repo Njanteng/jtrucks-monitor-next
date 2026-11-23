@@ -829,6 +829,10 @@ function initPaginatedDynamicTable(config) {
               ? formatFactureClientCell(r)
               : formatCommandeClientCell(r);
           }
+          // Colonne calculée Débiteur → Bénéficiaire (Caisse) : même texte qu'à l'écran.
+          if (reg.moduleKey === "caisse_principale" && c === "emetteur_beneficiaire") {
+            return getMainTableCellText(r, c, reg.moduleKey);
+          }
           // Carburation : valeurs éventuellement imbriquées
           // (carburation.demande.*) — même résolution qu'à l'affichage.
           const value =
@@ -940,6 +944,8 @@ const FIELD_LABELS = {
 /** Version "humanisée" d'une clé technique (snake_case / camelCase → mots). */
 function humanizeFieldKey(key) {
   if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+  // Champ d'une vue mis à plat au chargement (« Client › Adresse », formsolution.js).
+  if (typeof VIEW_EXTRA_LABELS !== "undefined" && VIEW_EXTRA_LABELS[key]) return VIEW_EXTRA_LABELS[key];
   const spaced = String(key)
     .replace(/_/g, " ")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -948,29 +954,24 @@ function humanizeFieldKey(key) {
 }
 
 /**
- * Colonnes techniques à ne jamais afficher dans les tableaux génériques
- * des 6 applications (Commandes, Voyages, Caisse, Carburation,
- * Facturation, Guérite) : Application, UUID, Workflow Status.
- * Ajout : champs techniques de préparation des voyages — Briefings,
- * Evenements, Evenements Preparation — qui exposent directement des
- * objets/tableaux JSON FormSolution (ex. Actions/Motifs bruts) jamais
- * destinés à l'affichage utilisateur. Ces données restent lues telles
- * quelles en arrière-plan (Master/Detail "Voyages à facturer", voir
- * getActionsDecargFacturables() dans apps.js, et les exports) : seule la
- * colonne visible à l'écran/à l'export disparaît, aucune donnée n'est
- * supprimée ni modifiée.
+ * Colonnes jamais affichées (ni proposées dans « Colonnes », ni exportées) :
+ *  - champs TECHNIQUES FormSolution : Application, UUID, Workflow Status,
+ *    Step / Status (le statut métier est « statut ») ;
+ *  - listes affichées dans le panneau de détail : lignes de facture,
+ *    événements d'un voyage.
+ * Toute autre liste d'objets (briefings, matériel, motifs…) est écartée des
+ * colonnes par isListOrObjectColumn() et montrée dans le panneau de détail.
+ * Ces données restent lues telles quelles en arrière-plan (calculs, détail).
  */
 const DYNAMIC_COLUMNS_EXCLUDED = new Set([
   "application",
   "uuid",
   "workflowstatus",
+  "step",
+  "status",
   "facturelignes",
-  "briefings",
-  "briefing",
   "evenements",
-  "evenement",
-  "evenements_preparation",
-  "evenementspreparation"
+  "evenement"
 ]);
 
 /**
@@ -1038,7 +1039,7 @@ function getRavitaillementDisplayColumns(rows) {
   // leur ordre relatif initial (Motif puis N° voyage → REFERENCE) est gardé.
   const virtualExtras = ["demande_motif", "demande_numero_voyage"];
   return resolved
-    .concat(filterOutVoyageTechnicalColumns(extras, rows))
+    .concat(filterOutListColumns(extras, rows))
     .concat(virtualExtras);
 }
 
@@ -1118,14 +1119,13 @@ function isFactureClientNameKey(nk) {
 }
 
 /**
- * Remplace la paire [CODE, CLIENT] des factures par une SEULE colonne
- * calculée `client_code_nom`. La colonne fusionnée occupe LA POSITION
- * ACTUELLE de la colonne CLIENT (repli : celle de CODE si seule elle
- * existe). Si une seule des deux existe, la fusion a quand même lieu ; si
- * aucune n'existe, la liste est retournée telle quelle (aucune colonne
- * n'est inventée, toujours dynamique). Fusion à l'AFFICHAGE uniquement :
- * les données FormSolution ne sont jamais modifiées et restent disponibles
- * pour la recherche, les filtres et les exports.
+ * Ajoute aux factures la colonne calculée `client_code_nom` (« CODE / NOM »),
+ * placée juste avant la colonne CLIENT (repli : avant CODE si seule elle
+ * existe). Les colonnes CODE et CLIENT restent disponibles séparément
+ * (« Code client » / « Nom client », voir getColumnHeaderLabel). Si aucune
+ * des deux n'existe, la liste est retournée telle quelle (aucune colonne
+ * n'est inventée). Fusion à l'AFFICHAGE uniquement : les données
+ * FormSolution ne sont jamais modifiées.
  */
 function replaceFactureClientColumns(cols) {
   const norm = cols.map(normalizeCommandeKey);
@@ -1133,11 +1133,27 @@ function replaceFactureClientColumns(cols) {
   const nameIdx = norm.findIndex((nk, i) => i !== codeIdx && isFactureClientNameKey(nk));
   if (codeIdx < 0 && nameIdx < 0) return cols;
   const insertAt = nameIdx >= 0 ? nameIdx : codeIdx;
-  const remaining = cols.filter((k, i) => i !== codeIdx && i !== nameIdx);
-  // Reprojection de la position d'insertion après retrait des 2 colonnes.
-  const shift = [codeIdx, nameIdx].filter((i) => i >= 0 && i < insertAt).length;
-  const target = Math.max(0, Math.min(insertAt - shift, remaining.length));
-  return [...remaining.slice(0, target), "client_code_nom", ...remaining.slice(target)];
+  return [...cols.slice(0, insertAt), "client_code_nom", ...cols.slice(insertAt)];
+}
+
+/**
+ * Colonnes séparées de la fusion CLIENT : libellés « Code client » / « Nom
+ * client », distincts de la colonne fusionnée « CLIENT » (clés exactes
+ * seulement, pour ne jamais renommer un autre champ client, ex. « Compte »).
+ */
+const MERGED_CLIENT_CODE_KEYS = new Set(["code", "clientcode", "codeclient"]);
+const MERGED_CLIENT_NAME_KEYS = new Set(["client", "clientnom", "nomclient"]);
+const MERGED_CLIENT_MODULES = new Set([
+  "commande_principale", "commande", "voyage_principale", "voyage", "voyages_a_facturer",
+  "facturation_principale", "facturation"
+]);
+function getMergedPartLabel(moduleKey, c) {
+  if (!MERGED_CLIENT_MODULES.has(moduleKey)) return null;
+  const nk = normalizeCommandeKey(c);
+  const isFacture = moduleKey === "facturation_principale" || moduleKey === "facturation";
+  if (MERGED_CLIENT_CODE_KEYS.has(nk) && (isFacture || nk !== "code")) return "Code client";
+  if (MERGED_CLIENT_NAME_KEYS.has(nk)) return "Nom client";
+  return null;
 }
 
 /**
@@ -1187,34 +1203,34 @@ const FACTURELIGNES_COLUMN_PRIORITY = [
 ];
 
 /**
- * Colonnes exclues UNIQUEMENT du tableau des Commandes : Lieu chargement
- * precision (champ de précision de la zone de chargement, technique).
- * N'affecte ni la donnée FormSolution (toujours récupérée et lue en
- * arrière-plan dans Store.data) ni les 5 autres tableaux applicatifs.
+ * « Tous les champs de la vue » : un champ n'est retiré des colonnes que s'il
+ * RÉPÈTE un autre champ sur toutes les lignes (ex. Référence = N° voyage, les
+ * deux venant du nom du dossier FormSolution). Les champs autrefois masqués
+ * (précisions de lieu, validateurs, QHSSE, identifiants…) sont proposés dans
+ * « Colonnes » ; les colonnes affichées par défaut restent les prioritaires
+ * (PRIORITIES, columns.js).
  */
-const COMMANDE_COLUMNS_EXCLUDED = new Set(["lieu_chargement_precision"]);
+function isSameColumnOnAllRows(rows, key, twinKey) {
+  let compared = 0;
+  for (const row of rows || []) {
+    const a = row?.[key];
+    const b = row?.[twinKey];
+    const emptyA = a === undefined || a === null || a === "";
+    const emptyB = b === undefined || b === null || b === "";
+    if (emptyA && emptyB) continue;
+    if (String(a ?? "").trim() !== String(b ?? "").trim()) return false;
+    compared++;
+  }
+  return compared > 0;
+}
 
-/**
- * Colonnes retirées UNIQUEMENT de la Liste des voyages et des modales KPI
- * voyage (moduleKey "voyage_principale") : champs techniques ou redondants.
- * Ne touche ni à la donnée FormSolution (toujours lue telle quelle en
- * arrière-plan) ni aux autres tableaux (Explorateur, drilldown des charges
- * "voyage_charges"…), qui continuent d'afficher leurs colonnes.
- */
-const VOYAGE_LISTE_COLUMNS_EXCLUDED = new Set([
-  "vehicule_identifiant",
-  "remorque_identifiant",
-  "heure_livraison_effective",
-  "date_livraison_effective",
-  "precision_chargement",
-  "observations_validateur",
-  "validateur_nom",
-  "decision_validateur",
-  "observations_respologique",
-  "respologique_nom",
-  "decision_respologique",
-  "qhsse_nom"
-]);
+/** Retire `key` si une autre colonne (premier `twinMatch`) a la même valeur sur toutes les lignes. */
+function withoutRepeatedColumn(cols, rows, key, twinMatch) {
+  const actual = cols.find((k) => stripAccents(k).toLowerCase() === key);
+  if (!actual) return cols;
+  const twin = cols.find((k) => k !== actual && twinMatch(stripAccents(k).toLowerCase()));
+  return twin && isSameColumnOnAllRows(rows, actual, twin) ? cols.filter((k) => k !== actual) : cols;
+}
 
 /**
  * Ordre PREFERENTIEL des 12 premières colonnes du module VOYAGE (Liste des
@@ -1357,11 +1373,10 @@ function pickFirstRowValue(row, keys) {
 }
 
 /**
- * Remplace la paire [Débiteur, Bénéficiaire] (toutes variantes de clés
- * possibles) par une SEULE colonne calculée `emetteur_beneficiaire`, insérée
- * à la position de la première des deux colonnes d'origine. Si une seule des
- * deux existe, la fusion a quand même lieu ; si aucune n'existe, la liste est
- * retournée telle quelle (aucune colonne n'est inventée, toujours dynamique).
+ * Ajoute la colonne calculée `emetteur_beneficiaire` (Débiteur → Bénéficiaire,
+ * toutes variantes de clés possibles), insérée juste avant la première des
+ * deux colonnes d'origine, qui restent disponibles séparément. Si aucune
+ * n'existe, la liste est retournée telle quelle (aucune colonne inventée).
  */
 function replaceCaisseDebtorBeneficiaryColumns(cols) {
   const lower = cols.map((k) => k.toLowerCase());
@@ -1369,13 +1384,7 @@ function replaceCaisseDebtorBeneficiaryColumns(cols) {
   const beneficiaryIdx = lower.findIndex((k) => CAISSE_BENEFICIARY_KEYS.includes(k));
   if (debtorIdx < 0 && beneficiaryIdx < 0) return cols;
   const insertAt = debtorIdx >= 0 && beneficiaryIdx >= 0 ? Math.min(debtorIdx, beneficiaryIdx) : Math.max(debtorIdx, beneficiaryIdx);
-  return [
-    ...cols.slice(0, insertAt),
-    "emetteur_beneficiaire",
-    ...cols.slice(insertAt).filter(
-      (k) => !CAISSE_DEBTOR_KEYS.includes(k.toLowerCase()) && !CAISSE_BENEFICIARY_KEYS.includes(k.toLowerCase())
-    )
-  ];
+  return [...cols.slice(0, insertAt), "emetteur_beneficiaire", ...cols.slice(insertAt)];
 }
 
 /**
@@ -1467,14 +1476,12 @@ const COMMANDE_PRINCIPALE_COLUMN_LABELS = {
 };
 
 /**
- * Remplace la paire [CLIENT CODE, CLIENT] par une SEULE colonne calculée
- * `client_code_nom`. La colonne fusionnée occupe LA POSITION ACTUELLE de la
- * colonne CLIENT (repli : celle de CLIENT CODE si seule elle existe). Si une
- * seule des deux existe, la fusion a quand même lieu ; si aucune n'existe,
- * la liste est retournée telle quelle (aucune colonne n'est inventée,
- * toujours dynamique). Fusion à l'AFFICHAGE uniquement : les données
- * FormSolution ne sont jamais modifiées et restent disponibles pour la
- * recherche et les exports.
+ * Ajoute la colonne calculée `client_code_nom` (« CODE / NOM »), placée juste
+ * avant la colonne CLIENT (repli : avant CLIENT CODE si seule elle existe).
+ * Les colonnes CLIENT CODE et CLIENT restent disponibles séparément (« Code
+ * client » / « Nom client »). Si aucune n'existe, la liste est retournée
+ * telle quelle (aucune colonne n'est inventée). Fusion à l'AFFICHAGE
+ * uniquement : les données FormSolution ne sont jamais modifiées.
  */
 function replaceCommandeClientColumns(cols) {
   const norm = cols.map(normalizeCommandeKey);
@@ -1489,11 +1496,7 @@ function replaceCommandeClientColumns(cols) {
   }
   if (codeIdx < 0 && nameIdx < 0) return cols;
   const insertAt = nameIdx >= 0 ? nameIdx : codeIdx;
-  const remaining = cols.filter((k, i) => i !== codeIdx && i !== nameIdx);
-  // Reprojection de la position d'insertion après retrait des 2 colonnes.
-  const shift = [codeIdx, nameIdx].filter((i) => i >= 0 && i < insertAt).length;
-  const target = Math.max(0, Math.min(insertAt - shift, remaining.length));
-  return [...remaining.slice(0, target), "client_code_nom", ...remaining.slice(target)];
+  return [...cols.slice(0, insertAt), "client_code_nom", ...cols.slice(insertAt)];
 }
 
 /**
@@ -1522,6 +1525,10 @@ function formatCommandeClientCell(row) {
  * sinon humanisation standard identique à tous les autres tableaux. */
 function getColumnHeaderLabel(moduleKey, c) {
   if (moduleKey === "caisse_principale" && CAISSE_PRINCIPALE_COLUMN_LABELS[c]) return CAISSE_PRINCIPALE_COLUMN_LABELS[c];
+  if (c !== "client_code_nom") {
+    const part = getMergedPartLabel(moduleKey, c);
+    if (part) return part;
+  }
   if (
     (moduleKey === "commande_principale" ||
       moduleKey === "commande" ||
@@ -1669,8 +1676,7 @@ function moveColumnBlockAfter(cols, blockKeys, anchorKey) {
  * 3. chaque date immédiatement avant son lieu (départ / retour / livraison) ;
  * 4. Nombre tours immédiatement après Espace.
  * Toutes les autres colonnes conservent exactement leur position relative
- * actuelle. Aucune colonne n'est ajoutée ni supprimée (les suppressions sont
- * gérées en amont par VOYAGE_LISTE_COLUMNS_EXCLUDED).
+ * actuelle. Aucune colonne n'est ajoutée ni supprimée.
  */
 function reorderVoyageListeColumns(cols) {
   const numCommande = columnIndex(cols, "numero_commande");
@@ -1740,43 +1746,39 @@ const VOYAGES_A_FACTURER_COLUMN_LABELS = {
   clientcodenom: "CLIENT"
 };
 
-/** Référence (redondante avec N° Voyage, comme pour le module Voyage) est
- * retirée du tableau "Voyages à facturer". `identifiant` reste affiché (il
- * l'est déjà via le jeu de colonnes voyage_principale utilisé auparavant). */
-function isVoyagesAFacturerExcludedKey(k) {
-  return k === "reference";
-}
-
 /**
- * Filet de sécurité : au-delà des noms de colonnes connus ci-dessus
- * (DYNAMIC_COLUMNS_EXCLUDED), toute AUTRE colonne d'une liste de VOYAGES
- * dont les valeurs sont systématiquement des objets/tableaux (JSON brut
- * FormSolution — structure technique liée aux événements d'un voyage,
- * jamais un champ texte destiné à l'affichage) est également masquée à
- * l'écran et à l'export, sans jamais toucher à la donnée elle-même : le
- * Master/Detail ("Voyages à facturer" → Actions DECARG → Motifs) et tout
- * traitement interne continuent de lire la ligne brute, pas cette liste
- * de colonnes affichées.
+ * Colonne dont les valeurs sont systématiquement des objets ou des listes
+ * d'objets (événements, matériel, motifs, briefings…) : elle ne tient pas
+ * dans une cellule. Elle est retirée des colonnes (écran et exports) et
+ * affichée dans le panneau de détail de la ligne (columns.js) ; la donnée
+ * elle-même n'est jamais modifiée. Une liste de valeurs simples (« a, b »)
+ * reste une colonne.
  */
-function isVoyageTechnicalObjectColumn(rows, key) {
+function isListOrObjectColumn(rows, key) {
   let sawValue = false;
   for (const row of rows || []) {
     const v = row?.[key];
     if (v === undefined || v === null || v === "") continue;
     sawValue = true;
     if (typeof v !== "object") return false;
+    if (Array.isArray(v) && v.every((x) => x === null || typeof x !== "object")) return false;
   }
   return sawValue;
 }
 
-function filterOutVoyageTechnicalColumns(cols, rows) {
-  return cols.filter((k) => !isVoyageTechnicalObjectColumn(rows, k));
+function filterOutListColumns(cols, rows) {
+  return cols.filter((k) => !isListOrObjectColumn(rows, k));
 }
+
+/** Champ N° du module, jumeau possible de « Référence » (nom du dossier FormSolution). */
+const isNumeroCommandeKey = (k) => k.includes("numero") && k.includes("commande");
+const isNumeroVoyageKey = (k) => k.includes("numero") && k.includes("voyage");
+const isNumeroFactureKey = (k) => k.includes("numero_facture") || (k.includes("numero") && k.includes("facture"));
 
 /** Union ordonnée des clés de tous les dossiers (hors clés internes "_..."). */
 function collectDynamicColumns(rows, moduleKey) {
   const seen = new Set();
-  const cols = [];
+  const keys = [];
   (rows || []).forEach((row) => {
     Object.keys(row || {}).forEach((k) => {
       if (k.startsWith("_")) return;
@@ -1784,55 +1786,48 @@ function collectDynamicColumns(rows, moduleKey) {
       if (moduleKey === "carburation" && CARBURATION_COLUMNS_EXCLUDED.has(k.toLowerCase())) return;
       if (!seen.has(k)) {
         seen.add(k);
-        cols.push(k);
+        keys.push(k);
       }
     });
   });
+  // Listes d'objets (événements, matériel, motifs, briefings…) : panneau de
+  // détail, jamais en colonne — sauf l'objet `carburation`, affiché en volume.
+  const cols = keys.filter(
+    (k) => (moduleKey === "carburation" && k.toLowerCase() === "carburation") || !isListOrObjectColumn(rows, k)
+  );
+
   // Tableau des Commandes — MÊME présentation PARTOUT où des commandes sont
   // affichées : tableau principal (renderCommande, "commande_principale"),
   // modales KPI et Rapport/Explorateur filtré sur Commande ("commande").
   // Ordre demandé : Statut, N° Commande, Date commande, CLIENT (fusion
-  // CLIENT CODE + CLIENT à l'affichage uniquement), Description commande,
-  // Date livraison, Montant, Nombre voyage — puis toutes les autres colonnes
-  // existantes dans leur ordre actuel. Les retraits historiques s'appliquent
-  // ("reference" redondante, "lieu_chargement_precision" technique).
+  // CLIENT CODE + CLIENT, les deux champs restant aussi proposés séparément),
+  // Description commande, Date livraison, Montant, Nombre voyage — puis
+  // toutes les autres colonnes existantes dans leur ordre actuel.
   if (moduleKey === "commande" || moduleKey === "commande_principale") {
-    const withoutReference = cols.filter((k) => k.toLowerCase() !== "reference");
-    const withoutExcluded = withoutReference.filter((k) => !COMMANDE_COLUMNS_EXCLUDED.has(k.toLowerCase()));
-    const withMergedClient = replaceCommandeClientColumns(withoutExcluded);
+    const withoutRepeated = withoutRepeatedColumn(cols, rows, "reference", isNumeroCommandeKey);
+    const withMergedClient = replaceCommandeClientColumns(withoutRepeated);
     return moveLastUpdateToEnd(orderColumnsByPriority(withMergedClient, COMMANDE_PRINCIPALE_COLUMN_PRIORITY));
   }
   // Tableau du module VOYAGE partout où des voyages sont affichés :
-  // Explorateur/Rapport filtré sur Voyage ("voyage"). Même présentation que
-  // la Liste des voyages (voir "voyage_principale" ci-dessous) : ordre
-  // prioritaire + fusion CLIENT — sans les exclusions dédiées au tableau
-  // principal, qui restent propres à celui-ci.
+  // Explorateur/Rapport filtré sur Voyage ("voyage"). Même ordre prioritaire
+  // et même fusion CLIENT que la Liste des voyages.
   if (moduleKey === "voyage") {
-    const withoutTechnical = filterOutVoyageTechnicalColumns(cols, rows);
-    const withoutReference = withoutTechnical.filter((k) => k.toLowerCase() !== "reference");
-    const withMergedClient = replaceCommandeClientColumns(withoutReference);
+    const withoutRepeated = withoutRepeatedColumn(cols, rows, "reference", isNumeroVoyageKey);
+    const withMergedClient = replaceCommandeClientColumns(withoutRepeated);
     return moveLastUpdateToEnd(orderColumnsByPriority(withMergedClient, VOYAGE_LISTE_COLUMN_PRIORITY));
   }
   // Tableau PRINCIPAL de la Liste des voyages + modales KPI renvoyant des
-  // voyages ("Voyages concernés", "Liste des voyages") : réorganisation et
-  // suppression des champs techniques, sans rien changer aux autres
-  // tableaux qui conservent le moduleKey "voyage".
+  // voyages ("Voyages concernés", "Liste des voyages").
   //
   // Ordre demandé : Statut → N° Voyage → Véhicule → Chauffeur → Date départ
-  // → Lieu chargement → CLIENT (fusion CODE CLIENT + CLIENT à l'affichage
-  // uniquement) → Date livraison → Lieu livraison → Prix unitaire →
-  // Quantité → Montant voyage → TOUTES les autres colonnes dans leur ordre
-  // ACTUEL. La passe reorderVoyageListeColumns est conservée AVANT la
-  // priorité : l'ordre d'entrée de orderColumnsByPriority étant l'ordre
-  // actuel du tableau, les colonnes hors des 12 positions gardent
-  // strictement leur ordre relatif entre elles.
+  // → Lieu chargement → CLIENT (fusion CODE CLIENT + CLIENT à l'affichage)
+  // → Date livraison → Lieu livraison → Prix unitaire → Quantité → Montant
+  // voyage → TOUTES les autres colonnes dans leur ordre ACTUEL. La passe
+  // reorderVoyageListeColumns est conservée AVANT la priorité : les colonnes
+  // hors des 12 positions gardent strictement leur ordre relatif entre elles.
   if (moduleKey === "voyage_principale") {
-    const withoutTechnical = filterOutVoyageTechnicalColumns(cols, rows);
-    const withoutReference = withoutTechnical.filter((k) => k.toLowerCase() !== "reference");
-    const withoutExcluded = withoutReference.filter(
-      (k) => !VOYAGE_LISTE_COLUMNS_EXCLUDED.has(stripAccents(k).toLowerCase())
-    );
-    const legacyOrdered = reorderVoyageListeColumns(withoutExcluded);
+    const withoutRepeated = withoutRepeatedColumn(cols, rows, "reference", isNumeroVoyageKey);
+    const legacyOrdered = reorderVoyageListeColumns(withoutRepeated);
     const withMergedClient = replaceCommandeClientColumns(legacyOrdered);
     return moveLastUpdateToEnd(orderColumnsByPriority(withMergedClient, VOYAGE_LISTE_COLUMN_PRIORITY));
   }
@@ -1846,13 +1841,11 @@ function collectDynamicColumns(rows, moduleKey) {
     // STATUT en première colonne, colonne technique STATUS supprimée.
     return moveLastUpdateToEnd(moveCaisseStatutFirst(cols.filter((k) => !isCaisseStatusColumnKey(k))));
   }
-  // Tableau PRINCIPAL "Opérations de caisse" uniquement (voir constantes
-  // ci-dessus) : la colonne technique `infos_motifs` en est retirée (affichée
-  // dans le détail MOTIFS au clic), "Référence" est renommée et la paire
-  // [Débiteur, Bénéficiaire] est fusionnée en une colonne calculée
-  // `emetteur_beneficiaire` — à l'affichage uniquement, aucune donnée modifiée.
-  // STATUT est placé en première colonne et la colonne technique STATUS est
-  // supprimée (voir helpers ci-dessus).
+  // Tableau PRINCIPAL "Opérations de caisse" : `infos_motifs` est affiché
+  // dans le détail MOTIFS au clic, "Référence" est renommée et la colonne
+  // calculée `emetteur_beneficiaire` (Débiteur → Bénéficiaire) est ajoutée,
+  // Débiteur et Bénéficiaire restant proposés séparément. STATUT est placé
+  // en première colonne, la colonne technique STATUS est supprimée.
   if (moduleKey === "caisse_principale") {
     const withoutExcluded = cols.filter((k) => !CAISSE_PRINCIPALE_COLUMNS_EXCLUDED.has(stripAccents(k).toLowerCase()));
     const withoutStatus = withoutExcluded.filter((k) => !isCaisseStatusColumnKey(k));
@@ -1862,14 +1855,11 @@ function collectDynamicColumns(rows, moduleKey) {
   // les 8 colonnes demandées (CAISSE_INFOS_MOTIFS_COLUMN_MATCHERS) sont
   // affichées, dans cet ordre exact — une seule colonne par emplacement
   // (la première clé rencontrée gagne, ex. "designation" OU "libelle").
-  // Les autres champs éventuels présents dans infos_motifs[] (identifiant,
-  // groupe…) ne sont plus affichés — la donnée source reste intacte.
   if (moduleKey === "caisse_infos_motifs") {
-    const withoutTechnical = filterOutVoyageTechnicalColumns(cols, rows);
     const taken = new Set();
     const ordered = [];
     CAISSE_INFOS_MOTIFS_COLUMN_MATCHERS.forEach((match) => {
-      const col = withoutTechnical.find((c) => !taken.has(c) && match(stripAccents(c).toLowerCase()));
+      const col = cols.find((c) => !taken.has(c) && match(stripAccents(c).toLowerCase()));
       if (col !== undefined) {
         taken.add(col);
         ordered.push(col);
@@ -1877,45 +1867,21 @@ function collectDynamicColumns(rows, moduleKey) {
     });
     return ordered;
   }
-  // Tableaux du module Facturation affichant la Liste des factures — tableau
-  // principal (moduleKey "facturation_principale") ET tableaux KPI qui
-  // renvoient les mêmes factures + Explorateur filtré sur Facturation
-  // (moduleKey "facturation") :
-  //   1. "STATUT DU DOSSIER" (champ "decision" / variantes statut*dossier)
-  //      supprimé de l'affichage — la donnée source reste intacte et continue
-  //      d'alimenter les calculs KPI (getFactureDecisionValue) ;
-  //   2. CODE + CLIENT fusionnés en une seule colonne "CLIENT" affichant
-  //      "CODE / NOM" (voir replaceFactureClientColumns) ;
-  //   3. STATUT (= ancien "Statut Paiement") en PREMIÈRE position via la
-  //      priorité réordonnée.
-  // Exclusions historiques conservées : STEP/STATUS techniques, référence
-  // redondante, 2e colonne "Statut de paiement". Le tableau "Voyages à
-  // facturer" et les lignes de facture (facturelignes) gardent leurs
-  // branches dédiées.
+  // Tableaux de factures — tableau principal ("facturation_principale"),
+  // tableaux KPI et Explorateur filtré sur Facturation ("facturation") :
+  //   1. CODE + CLIENT fusionnés en une colonne "CLIENT" ("CODE / NOM"), les
+  //      deux champs restant proposés séparément ;
+  //   2. STATUT (= "Statut de paiement") en PREMIÈRE position ;
+  //   3. Référence et 2e "Statut de paiement" retirés seulement s'ils
+  //      répètent N° Facture / le 1er statut de paiement sur toutes les lignes.
+  // STEP / STATUS (techniques) sont exclus par DYNAMIC_COLUMNS_EXCLUDED.
   if (moduleKey === "facturation_principale" || moduleKey === "facturation") {
-    // Suppression des colonnes "STEP" et "STATUS" (champs techniques FormSolution).
-    const withoutStepStatus = cols.filter((k) => {
-      const n = stripAccents(k).toLowerCase();
-      return n !== "step" && n !== "status";
+    let out = withoutRepeatedColumn(cols, rows, "reference", isNumeroFactureKey);
+    const paiement = out.filter((k) => isStatutPaiementKey(stripAccents(k).toLowerCase()));
+    paiement.slice(1).forEach((k) => {
+      if (isSameColumnOnAllRows(rows, k, paiement[0])) out = out.filter((x) => x !== k);
     });
-    // Suppression de la colonne "Référence" (redondante avec N° Facture).
-    const withoutReference = withoutStepStatus.filter((k) => stripAccents(k).toLowerCase() !== "reference");
-    // Suppression de la 2e colonne "Statut de paiement" (doublon situé à
-    // la fin du tableau) : seule la première occurrence est conservée,
-    // elle est positionnée en 1re position par la priorité ci-dessus.
-    let paiementSeen = false;
-    const withoutDuplicatePaiement = withoutReference.filter((k) => {
-      if (!isStatutPaiementKey(stripAccents(k).toLowerCase())) return true;
-      if (paiementSeen) return false;
-      paiementSeen = true;
-      return true;
-    });
-    // Suppression de la colonne "Statut du dossier".
-    const withoutDossierStatus = withoutDuplicatePaiement.filter((k) => {
-      const n = stripAccents(k).toLowerCase();
-      return !(n.includes("statutdossier") || (n.includes("statut") && n.includes("dossier")) || n.includes("decision"));
-    });
-    const withMergedClient = replaceFactureClientColumns(withoutDossierStatus);
+    const withMergedClient = replaceFactureClientColumns(out);
     return moveLastUpdateToEnd(orderColumnsByPriority(withMergedClient, FACTURATION_PRINCIPALE_COLUMN_PRIORITY));
   }
   // Tableau des lignes de facture (Master/Detail), entièrement dynamique.
@@ -1923,53 +1889,30 @@ function collectDynamicColumns(rows, moduleKey) {
     const filtered = cols.filter((k) => !isFacturelignesExcludedKey(stripAccents(k).toLowerCase()));
     return moveLastUpdateToEnd(orderColumnsByPriority(filtered, FACTURELIGNES_COLUMN_PRIORITY));
   }
-  // Tableau "Voyages à facturer" (Facturation), voir constante ci-dessus.
-  // Reprend exactement le même jeu de colonnes que la Liste des voyages
-  // (moduleKey "voyage_principale") : champs techniques objets retirés,
-  // "reference" retirée, VOYAGE_LISTE_COLUMNS_EXCLUDED appliqué — puis
-  // fusion CODE CLIENT + NOM CLIENT en une seule colonne calculée
-  // "client_code_nom" (même logique que Commande/Voyage/Facturation, à
-  // l'affichage uniquement) et ordre VOYAGES_A_FACTURER_COLUMN_PRIORITY.
+  // Tableau "Voyages à facturer" (Facturation) : mêmes champs que la Liste
+  // des voyages, fusion CODE CLIENT + NOM CLIENT ("client_code_nom") et ordre
+  // VOYAGES_A_FACTURER_COLUMN_PRIORITY.
   if (moduleKey === "voyages_a_facturer") {
-    const withoutTechnical = filterOutVoyageTechnicalColumns(cols, rows);
-    const withoutReference = withoutTechnical.filter((k) => stripAccents(k).toLowerCase() !== "reference");
-    const withoutExcluded = withoutReference.filter(
-      (k) => !VOYAGE_LISTE_COLUMNS_EXCLUDED.has(stripAccents(k).toLowerCase())
-    );
-    const filtered = withoutExcluded.filter((k) => !isVoyagesAFacturerExcludedKey(stripAccents(k).toLowerCase()));
-    const withMergedClient = replaceCommandeClientColumns(filtered);
+    const withoutRepeated = withoutRepeatedColumn(cols, rows, "reference", isNumeroVoyageKey);
+    const withMergedClient = replaceCommandeClientColumns(withoutRepeated);
     return moveLastUpdateToEnd(orderColumnsByPriority(withMergedClient, VOYAGES_A_FACTURER_COLUMN_PRIORITY));
-  }
-  // Sous-tableau "Charges d'un voyage" (Master/Detail de la Liste des
-  // voyages) : colonnes 100% dynamiques issues des champs réellement
-  // renvoyés par la Vue pour les actions ETAFMCHF / ETAFMACHF / DECARG /
-  // CARBVEH (montant, montant_decaisse_facture, beneficiaire, observations,
-  // volume_carburant… apparaissent automatiquement, sans codage en dur). On
-  // masque uniquement les colonnes dont la valeur est systématiquement un
-  // objet/tableau JSON brut (ex. Motifs), comme sur les tableaux principaux.
-  if (moduleKey === "voyage_charges") {
-    return moveLastUpdateToEnd(filterOutVoyageTechnicalColumns(cols, rows));
   }
   // Tableau "Registre des mouvements" (Guérite) — tableau principal ET
   // drilldowns KPI (même moduleKey "guerite") :
-  //   1. "Décision sortie" (decision_sortie) et "Matériel" (materiel) sont
-  //      masquées de l'affichage (la donnée reste disponible en arrière-plan :
-  //      materiel est réutilisée au clic pour le détail "Matériels du
-  //      mouvement", dans renderGuerite) ;
+  //   1. "Matériel" est affiché dans le détail "Matériels du mouvement" ;
   //   2. "Statut" est déplacé en PREMIÈRE position ;
   //   3. "Date entree" + "Heure entree" sont déplacées immédiatement après
   //      "Heure sortie" (repli : après "Date sortie" si heure_sortie absente).
-  // Toutes les autres colonnes conservent leur nom, leur position relative et
-  // leurs données. Aucune donnée, API ni logique métier n'est modifiée.
   if (moduleKey === "guerite") {
-    const EXCLUDED_GUERITE_COLUMNS = new Set(["decision_sortie", "materiel"]);
-    const withoutExcluded = cols.filter((k) => !EXCLUDED_GUERITE_COLUMNS.has(stripAccents(k).toLowerCase()));
-    const statutIdx = withoutExcluded.findIndex((k) => stripAccents(k).toLowerCase() === "statut");
-    if (statutIdx > 0) withoutExcluded.unshift(withoutExcluded.splice(statutIdx, 1)[0]);
-    const anchor = columnIndex(withoutExcluded, "heure_sortie") >= 0 ? "heure_sortie" : "date_sortie";
-    moveColumnBlockAfter(withoutExcluded, ["date_entree", "heure_entree"], anchor);
-    return moveLastUpdateToEnd(withoutExcluded);
+    const withoutMateriel = cols.filter((k) => stripAccents(k).toLowerCase() !== "materiel");
+    const statutIdx = withoutMateriel.findIndex((k) => stripAccents(k).toLowerCase() === "statut");
+    if (statutIdx > 0) withoutMateriel.unshift(withoutMateriel.splice(statutIdx, 1)[0]);
+    const anchor = columnIndex(withoutMateriel, "heure_sortie") >= 0 ? "heure_sortie" : "date_sortie";
+    moveColumnBlockAfter(withoutMateriel, ["date_entree", "heure_entree"], anchor);
+    return moveLastUpdateToEnd(withoutMateriel);
   }
+  // Sous-tableau "Charges d'un voyage", tableaux génériques : toutes les
+  // colonnes réellement présentes.
   return moveLastUpdateToEnd(cols);
 }
 
@@ -2099,6 +2042,12 @@ function formatDynamicCellValue(value, type, key, moduleKey, withUnit = false) {
       }
       return extractObjectText(value) || "—";
     }
+    // Liste de valeurs simples : « a, b, c ».
+    if (Array.isArray(value) && value.every((x) => x === null || typeof x !== "object")) {
+      return value.filter((x) => x !== null && x !== "").join(", ") || "—";
+    }
+    const text = extractObjectText(value);
+    if (text) return text;
     try {
       return JSON.stringify(value).slice(0, 80);
     } catch (e) {
@@ -2386,7 +2335,8 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
         })
         .join("");
 
-      if (!canExpand) return `<tr>${cells}</tr>`;
+      // data-row-idx : le panneau de détail retrouve la ligne source (listes de la ligne).
+      if (!canExpand) return `<tr data-row-idx="${rowIdx}">${cells}</tr>`;
 
       // Détail dans le panneau commun : une seule ligne ; le sous-tableau n'est construit
       // qu'à l'ouverture (beaucoup moins d'éléments cachés dans la page).

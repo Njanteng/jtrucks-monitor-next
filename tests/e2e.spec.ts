@@ -1,10 +1,12 @@
 import { promises as fs } from "node:fs";
+import zlib from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 
 // Globales de l'application, utilisées à l'intérieur de page.evaluate().
 declare const Store: any;
 declare const computeAlerts: any;
 declare const recomputeAlerts: () => void;
+declare const ColumnManager: any;
 
 // Chaque test utilise sa propre "IP" (x-forwarded-for) pour isoler le limiteur de débit.
 let n = 0;
@@ -339,7 +341,7 @@ test("notifications : plus d'alert(), toasts accessibles", async ({ page }) => {
   page.on("dialog", (d) => { dialogs.push(d.message()); d.dismiss(); });
   await openApp(page);
 
-  await page.click("#btn-voyages-recents-csv"); // aucune donnée -> avant : alert()
+  await exportAs(page, "#btn-voyages-recents-csv", "csv"); // aucune donnée -> avant : alert()
   await expect(page.locator('.app-toast--warning[role="status"]')).toContainText("Aucune donnée à exporter");
   expect(dialogs).toEqual([]);
 
@@ -526,9 +528,9 @@ const DESKTOP_COLS = ["Statut", "N° Commande", "Date commande", "CLIENT", "Mont
 test("tableau Commandes : 7 colonnes prioritaires sur ordinateur, les autres restent dans le DOM", async ({ page }) => {
   await openCommandes(page);
   await expect.poll(() => shownHeaders(page)).toEqual(DESKTOP_COLS);
-  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("7/24");
+  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("7/25"); // 24 champs + CLIENT (fusion), « Nom client » restant disponible seul
   // masquées à l'écran mais présentes (recherche, tri et exports les voient)
-  expect(await page.locator("#tbody-commande > tr:first-child > td").count()).toBe(24);
+  expect(await page.locator("#tbody-commande > tr:first-child > td").count()).toBe(25);
   await expect(page.locator("#tbody-commande > tr:first-child > td", { hasText: "Ciment" })).toBeHidden();
   await page.fill("#search-commande", "ciment"); // la recherche porte aussi sur les colonnes masquées
   await expect(page.locator("#search-commande-count")).toContainText("3");
@@ -538,7 +540,7 @@ test("bouton « Colonnes » : choix mémorisé, retour aux colonnes par défaut"
   await openCommandes(page);
   await page.click("#tab-commande .col-tools__btn");
   await expect(page.locator("#col-popover")).toBeVisible();
-  await expect(page.locator("#col-popover input[data-col-id]")).toHaveCount(24);
+  await expect(page.locator("#col-popover input[data-col-id]")).toHaveCount(25);
 
   const row = (label: string) => page.locator("#col-popover .col-popover__item", { hasText: label });
   await row("Marchandise").locator("input").check();
@@ -546,7 +548,7 @@ test("bouton « Colonnes » : choix mémorisé, retour aux colonnes par défaut"
   expect(await shownHeaders(page)).toEqual(
     ["Statut", "N° Commande", "Date commande", "CLIENT", "Lieu chargement", "Lieu livraison", "Marchandise"],
   );
-  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("7/24");
+  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("7/25");
   await page.keyboard.press("Escape");
   await expect(page.locator("#col-popover")).toBeHidden();
 
@@ -559,8 +561,8 @@ test("bouton « Colonnes » : choix mémorisé, retour aux colonnes par défaut"
   await page.getByRole("button", { name: "Par défaut" }).click();
   expect(await shownHeaders(page)).toEqual(DESKTOP_COLS);
   await page.getByRole("button", { name: "Tout afficher" }).click();
-  expect((await shownHeaders(page)).length).toBe(24);
-  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("24/24");
+  expect((await shownHeaders(page)).length).toBe(25);
+  await expect(page.locator("#tab-commande .col-tools__btn")).toContainText("25/25");
 });
 
 test("garde-fou : impossible de masquer toutes les colonnes", async ({ page }) => {
@@ -577,14 +579,14 @@ test("garde-fou : impossible de masquer toutes les colonnes", async ({ page }) =
 
 test("export CSV : cases à cocher, présélection = colonnes affichées", async ({ page }) => {
   await openCommandes(page);
-  await page.click("#btn-commande-csv");
+  await exportAs(page, "#btn-commande-csv", "csv");
   await expect(page.locator("#modal-pdf-fields")).toBeVisible();
   await expect(page.locator("#modal-pdf-fields-title")).toContainText("CSV");
   await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(7);
   await expect(page.locator("#btn-pdf-fields-confirm")).toHaveText("Exporter en CSV");
 
   await page.getByRole("button", { name: "Tout cocher" }).click();
-  await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(24);
+  await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(25);
   await page.getByRole("button", { name: "Aucune" }).click();
   await expect(page.locator("#btn-pdf-fields-confirm")).toBeDisabled();
 
@@ -599,24 +601,29 @@ test("export CSV : cases à cocher, présélection = colonnes affichées", async
   expect(csv[1].split(";")[1]).toBe("Ciment");
 });
 
-test("export PDF : 3 à 8 champs, pas de « Tout cocher »", async ({ page }) => {
+test("export PDF : aucune limite de champs, « Tout cocher » disponible", async ({ page }) => {
   await openCommandes(page);
-  await page.click("#btn-commande-pdf");
-  await expect(page.locator("#modal-pdf-fields-title")).toContainText("PDF");
-  await expect(page.getByRole("button", { name: "Tout cocher" })).toBeHidden();
+  await exportAs(page, "#btn-commande-pdf", "pdf");
+  await expect(page.locator("#modal-pdf-fields-title")).toHaveText("Choisir les champs à exporter (PDF)");
   await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(7);
-  await expect(page.locator("#pdf-fields-available input:not(:checked)").first()).toBeEnabled(); // 7 < 8
-  await field(page, "Marchandise").locator("input").check(); // 8e champ : maximum atteint
-  await expect(page.locator("#pdf-fields-available input:not(:checked)").first()).toBeDisabled();
+  await page.getByRole("button", { name: "Tout cocher" }).click(); // plus de maximum
+  await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(25);
+  await expect(page.locator("#pdf-fields-available input:disabled")).toHaveCount(0);
+  await expect(page.locator("#btn-pdf-fields-confirm")).toBeEnabled();
 
   await page.getByRole("button", { name: "Aucune" }).click();
+  await expect(page.locator("#btn-pdf-fields-confirm")).toBeDisabled(); // 0 champ
   await field(page, "Statut").locator("input").check();
-  await field(page, "Montant").locator("input").check();
-  await expect(page.locator("#btn-pdf-fields-confirm")).toBeDisabled(); // 2 < 3
-  await field(page, "Marchandise").locator("input").check();
-  await expect(page.locator("#btn-pdf-fields-confirm")).toBeEnabled();
+  await expect(page.locator("#btn-pdf-fields-confirm")).toBeEnabled(); // 1 champ suffit
+  await page.getByRole("button", { name: "Tout cocher" }).click();
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.click("#btn-pdf-fields-confirm")]);
-  expect(dl.suggestedFilename()).toMatch(/\.pdf$/);
+  expect(dl.suggestedFilename()).toMatch(/.pdf$/); // 25 colonnes : paysage, police réduite
+});
+
+test("PDF / Word : police du tableau réduite au-delà de 8 colonnes", async ({ page }) => {
+  await openApp(page);
+  const sizes = await page.evaluate(() => [3, 8, 10, 15, 25].map((n) => (window as any).exportTableStyle(n, "landscape").fontSize));
+  expect(sizes).toEqual([8, 8, 7, 6.5, 6]);
 });
 
 test("tablette : 6 colonnes prioritaires", async ({ page }) => {
@@ -647,7 +654,7 @@ test("mobile : 4 colonnes en cartes, détail complet au toucher", async ({ page 
   await expect(drawer).toBeVisible();
   await expect(drawer.locator("dt", { hasText: "Marchandise" })).toBeVisible(); // champ masqué dans la carte
   await expect(drawer.locator(".row-drawer__item", { hasText: "Marchandise" })).toContainText("Ciment");
-  expect(await drawer.locator(".row-drawer__item").count()).toBe(24);
+  expect(await drawer.locator(".row-drawer__item").count()).toBe(25);
   await expect(page.locator("#row-drawer-title")).toHaveText("CMD-0001"); // la référence, pas le statut
   await expect(drawer.locator(".row-drawer__sep")).toHaveText("Autres informations");
   // carte mobile : la référence en tête
@@ -917,7 +924,7 @@ test("alertes : l'export reprend toutes les alertes filtrées, ou la page affich
     recomputeAlerts();
   });
   await page.evaluate(() => (window as any).switchTab("alertes"));
-  await page.click("#btn-alertes-csv");
+  await exportAs(page, "#btn-alertes-csv", "csv");
   await expect(page.locator("#pdf-fields-scope")).toBeVisible();
   await expect(page.locator("#pdf-fields-scope")).toContainText("Toutes les lignes (60)");
   await expect(page.locator("#pdf-fields-scope")).toContainText("Page affichée (25)");
@@ -926,7 +933,7 @@ test("alertes : l'export reprend toutes les alertes filtrées, ou la page affich
   expect(csv.length).toBe(61); // en-tête + 60 alertes (toutes les pages)
   expect(dl.suggestedFilename()).toMatch(/^alertes-et-incidents_\d{4}-\d{2}-\d{2}\.csv$/); // pas de période pour les alertes
 
-  await page.click("#btn-alertes-csv");
+  await exportAs(page, "#btn-alertes-csv", "csv");
   await page.locator("#pdf-fields-scope input[value='page']").check();
   [dl] = await Promise.all([page.waitForEvent("download"), page.click("#btn-pdf-fields-confirm")]);
   csv = (await fs.readFile((await dl.path())!, "utf8")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
@@ -948,7 +955,7 @@ test("alertes : export CSV à cases à cocher, sans la colonne Actions", async (
   await openApp(page);
   await seedAlertData(page);
   await page.evaluate(() => (window as any).switchTab("alertes"));
-  await page.click("#btn-alertes-csv");
+  await exportAs(page, "#btn-alertes-csv", "csv");
   await expect(page.locator("#modal-pdf-fields-title")).toContainText("CSV");
   const labels = await page.locator("#pdf-fields-available label span").allTextContents();
   expect(labels.map((l) => l.trim())).toEqual(["Gravité", "Type", "Alerte", "Référence", "Détail", "Depuis"]); // pas d'« Actions »
@@ -1014,6 +1021,17 @@ async function openRowDetail(page: Page, tab: string, tbody: string, rowIdx = 0)
   await row.locator("td").nth(1).click();
   await expect(drawer(page)).toHaveClass(/show/);
   await expect(drawer(page)).not.toHaveClass(/showing/);
+}
+/** Menu « Exporter » du tableau qui contient le bouton d'origine `source` (masqué) : choisit un format. */
+async function exportAs(page: Page, source: string, format: "csv" | "xlsx" | "pdf" | "docx") {
+  const menu = page.locator(".export-menu", { has: page.locator(source) });
+  await menu.locator(".export-menu__toggle").click();
+  await menu.locator(`[data-export-format="${format}"]`).click();
+}
+/** Menu « Exporter » du panneau de détail (fiche). */
+async function ficheExport(page: Page, format: "csv" | "xlsx" | "pdf" | "docx") {
+  await drawer(page).locator(".export-menu__toggle").click();
+  await drawer(page).locator(`[data-export-format="${format}"]`).click();
 }
 async function readCsvDownload(page: Page, trigger: () => Promise<unknown>) {
   const [dl] = await Promise.all([page.waitForEvent("download"), trigger()]);
@@ -1111,7 +1129,7 @@ test("export : la vue affichée (recherche + tri), CSV à nombres bruts, nom ave
   await expect(page.locator("#search-commande-count")).toHaveText("42 résultats");
   const domRefs = await page.locator("#tbody-commande > tr > td:nth-child(2)").allTextContents();
 
-  await page.click("#btn-commande-csv");
+  await exportAs(page, "#btn-commande-csv", "csv");
   await page.getByRole("button", { name: "Aucune" }).click();
   await field(page, "N° Commande").locator("input").check();
   await field(page, "Montant").locator("input").check();
@@ -1132,7 +1150,7 @@ test("export : « page affichée » ou toutes les lignes, PDF avec le nombre de 
   await page.click('#pagination-commande [data-page="next"]'); // page 2
   const domPage2 = (await page.locator("#tbody-commande > tr > td:nth-child(2)").allTextContents()).map((t) => t.trim());
 
-  await page.click("#btn-commande-csv");
+  await exportAs(page, "#btn-commande-csv", "csv");
   await expect(page.locator("#pdf-fields-scope")).toContainText("Toutes les lignes (130)");
   await expect(page.locator("#pdf-fields-scope")).toContainText("Page affichée (25)");
   await page.locator("#pdf-fields-scope input[value='page']").check();
@@ -1141,7 +1159,7 @@ test("export : « page affichée » ou toutes les lignes, PDF avec le nombre de 
   const { lines } = await readCsvDownload(page, () => page.click("#btn-pdf-fields-confirm"));
   expect(lines.slice(1)).toEqual(domPage2); // exactement la page 2 affichée
 
-  await page.click("#btn-commande-pdf"); // le choix redevient « toutes les lignes » à chaque ouverture
+  await exportAs(page, "#btn-commande-pdf", "pdf"); // le choix redevient « toutes les lignes » à chaque ouverture
   await expect(page.locator("#pdf-fields-scope input[value='all']")).toBeChecked();
   await page.locator("#pdf-fields-scope input[value='page']").check();
   const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.click("#btn-pdf-fields-confirm")]);
@@ -1231,7 +1249,7 @@ test("fiche : export CSV d'une ligne et de ses détails (valeurs brutes)", async
   await openApp(page);
   await seedDetailData(page);
   await openRowDetail(page, "facturation", "tbody-facturation");
-  const { dl, lines } = await readCsvDownload(page, () => drawer(page).locator('[data-fiche="csv"]').click());
+  const { dl, lines } = await readCsvDownload(page, () => ficheExport(page, "csv"));
   expect(dl.suggestedFilename()).toMatch(/^fiche-f-100_\d{4}-\d{2}-\d{2}\.csv$/);
   expect(lines[0]).toBe("Fiche;F-100");
   expect(lines[2]).toBe("Champ;Valeur");
@@ -1250,14 +1268,14 @@ test("fiche : sous-niveaux (actions d'un événement) et PDF", async ({ page }) 
   await openApp(page);
   await seedDetailData(page);
   await openRowDetail(page, "voyage", "tbody-voyage");
-  const { lines } = await readCsvDownload(page, () => drawer(page).locator('[data-fiche="csv"]').click());
+  const { lines } = await readCsvDownload(page, () => ficheExport(page, "csv"));
   expect(lines[0]).toBe("Fiche;V-900");
   expect(lines).toContain("Événements");
   expect(lines.some((l) => l.includes("EV1") && l.includes("Chargement"))).toBe(true);
   expect(lines.some((l) => l.startsWith("Événements › EV1"))).toBe(true); // actions rattachées à leur événement
   expect(lines.some((l) => l.includes("ACT1") && l.includes("Pesée"))).toBe(true);
 
-  const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), drawer(page).locator('[data-fiche="pdf"]').click()]);
+  const [pdf] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), ficheExport(page, "pdf")]);
   expect(pdf.suggestedFilename()).toMatch(/^fiche-v-900_\d{4}-\d{2}-\d{2}\.pdf$/);
   expect((await fs.stat((await pdf.path())!)).size).toBeGreaterThan(2000);
 });
@@ -1266,12 +1284,12 @@ test("fiche : une ligne sans sous-tableau (Commande) s'exporte aussi", async ({ 
   await openCommandes(page);
   await page.locator("#tbody-commande > tr").nth(1).locator("td").nth(1).click();
   await expect(drawer(page)).toHaveClass(/show/);
-  const { lines } = await readCsvDownload(page, () => drawer(page).locator('[data-fiche="csv"]').click());
+  const { lines } = await readCsvDownload(page, () => ficheExport(page, "csv"));
   expect(lines[0]).toBe("Fiche;CMD-0002");
   expect(lines).toContain("Montant;1250001");
   expect(lines).toContain("Marchandise;Ciment"); // champs affichés ET masqués dans le tableau
   expect(lines.some((l) => l === "")).toBe(true);
-  expect(lines.length).toBe(3 + 24 - 0); // titre, ligne vide, en-tête + 24 champs
+  expect(lines.length).toBe(3 + 25); // titre, ligne vide, en-tête + 25 champs (dont CLIENT et Nom client)
 });
 
 // ───────── Pages supprimées (landing, contact) : toute autre adresse = 404 ─────────
@@ -1505,4 +1523,216 @@ test("période : ordinateur inchangé (libellé seul, pas de dates courtes) ; mo
   const c = await colors();
   expect(lum(c.name)).toBeGreaterThan(150); // texte clair sur fond sombre
   expect(lum(c.dates)).toBeGreaterThan(90);
+});
+
+/* ───────────── Tous les champs des vues + exports Excel / Word ───────────── */
+
+/** Contenu d'une archive ZIP (.xlsx, .docx) : nom → texte (les images sont lues comme du texte, seule leur présence compte). */
+async function readZip(file: string): Promise<Map<string, string>> {
+  const buf = await fs.readFile(file);
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const out = new Map<string, string>();
+  for (let i = 0; i < count; i++) {
+    const method = buf.readUInt16LE(p + 10);
+    const size = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const skip = nameLen + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.toString("utf8", p + 46, p + 46 + nameLen);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const data = buf.subarray(start, start + size);
+    out.set(name, (method === 8 ? zlib.inflateRawSync(data) : data).toString("utf8"));
+    p += 46 + skip;
+  }
+  return out;
+}
+/** Chaque fichier XML de l'archive est bien formé (analyseur XML du navigateur). */
+async function expectWellFormed(page: Page, zip: Map<string, string>) {
+  for (const [name, xml] of zip) {
+    if (!/\.(xml|rels)$/.test(name)) continue;
+    const ok = await page.evaluate((x) => !new DOMParser().parseFromString(x, "application/xml").getElementsByTagName("parsererror").length, xml);
+    expect(ok, name).toBe(true);
+  }
+}
+
+test("vues : chaque champ renvoyé par FormSolution devient une colonne (sous-objets à plat, listes au détail)", async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate(() => {
+    const w = window as any;
+    const raw = {
+      uuid: "u1", fileName: "V-1", lastUpdate: "2026-11-20T10:00:00Z", workflowStatus: "OPEN", application: "voyage", status: "x",
+      voyage: {
+        statut: "VALIDE", resume: "Client : ACME (AC1)", commentaire_libre: "RAS",
+        Marchandise: { nom: "Ciment", nature: "Vrac", Emballage: { type: "Sac" } },
+        Validateur2: { nom: "J. Doe", decision: "OK" },
+        tags: ["urgent", "fragile"],
+        briefings: [{ question: "EPI", reponse: "Oui" }],
+        evenements: "texte des événements",
+      },
+    };
+    const row = w.normalizeRow("voyage", raw);
+    const cols = w.collectDynamicColumns([row], "voyage_principale");
+    return { row, cols, labels: cols.map((c: string) => w.getColumnHeaderLabel("voyage_principale", c)) };
+  });
+  expect(r.row.Marchandise_nature).toBe("Vrac");
+  expect(r.row.Marchandise_Emballage_type).toBe("Sac");
+  expect(r.row.Marchandise_nom).toBeUndefined(); // déjà repris (« marchandise ») : pas de doublon
+  expect(r.row.commentaire_libre).toBe("RAS");
+  expect(r.row.tags).toBe("urgent, fragile"); // liste de valeurs simples → texte
+  expect(r.row.briefings).toEqual([{ question: "EPI", reponse: "Oui" }]); // liste d'objets gardée telle quelle
+  expect(r.row.voyage_evenements).toBe("texte des événements"); // ne remplace pas la liste Evenements
+  expect(r.labels).toEqual(expect.arrayContaining([
+    "Marchandise › Nature", "Marchandise › Emballage › Type", "Commentaire libre", "Tags", "Resume",
+    "Validateur nom", "Decision validateur", // autrefois masqués
+    "CLIENT", "Code client", "Nom client", // fusion + champs séparés
+  ]));
+  expect(r.labels).not.toContain("Référence"); // même valeur que N° voyage
+  for (const hidden of ["UUID", "Application", "Workflow Status", "Status", "Briefings"]) expect(r.labels).not.toContain(hidden);
+});
+
+test("panneau de détail : les listes de la ligne (ex. briefings) en sous-tableaux", async ({ page }) => {
+  await openApp(page);
+  await seedDetailData(page);
+  await page.evaluate(() => {
+    Store.data.voyages_periode[0].briefings = [{ question: "Port des EPI", reponse: "Oui" }, { question: "Alcootest", reponse: "Négatif" }];
+    document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
+  });
+  await page.waitForTimeout(500);
+  await openRowDetail(page, "voyage", "tbody-voyage");
+  await expect(drawer(page).locator(".row-drawer__section-name")).toHaveText(["Événements", "Briefings"]);
+  const briefings = drawer(page).locator(".row-drawer__section").nth(1);
+  await expect(briefings.locator(".row-drawer__count")).toHaveText("2");
+  await expect(briefings).toContainText("Port des EPI");
+  await expect(briefings.locator("th")).toHaveText(["Question", "Reponse"]);
+});
+
+test("un seul bouton « Exporter » par tableau, avec CSV, Excel, PDF et Word", async ({ page }) => {
+  await openCommandes(page);
+  const panel = page.locator("#tab-commande .panel", { has: page.locator("#tbody-commande") });
+  await expect(panel.locator(".export-menu__toggle")).toHaveCount(1);
+  await expect(panel.getByRole("button", { name: /Exporter en (CSV|PDF)/ })).toHaveCount(0);
+  await panel.locator(".export-menu__toggle").click();
+  await expect(panel.locator(".export-menu__item .export-menu__name")).toHaveText(["CSV", "Excel", "PDF", "Word"]);
+  // « Colonnes » reste juste avant le menu
+  expect(await panel.locator(".panel__header .col-tools__btn + .export-menu").count()).toBe(1);
+  // Partout (tableaux, statistiques, alertes, Facturation) : plus aucun bouton CSV/PDF hors d'un menu.
+  const loose = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("button")).filter((b) => /Exporter en (CSV|PDF)/.test(b.textContent || "") && !b.closest(".export-menu")).length);
+  expect(loose).toBe(0);
+});
+
+test("export Excel : vrai .xlsx, nombres et dates reconnus, téléphone et références en texte", async ({ page }) => {
+  await openCommandes(page, 3);
+  await exportAs(page, "#btn-commande-csv", "xlsx");
+  await expect(page.locator("#modal-pdf-fields-title")).toHaveText("Choisir les champs à exporter (Excel)");
+  await expect(page.locator("#btn-pdf-fields-confirm")).toHaveText("Exporter en Excel");
+  await page.getByRole("button", { name: "Aucune" }).click();
+  for (const f of ["N° Commande", "Montant", "Date commande", "Contact client"]) await field(page, f).locator("input").check();
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#btn-pdf-fields-confirm")]);
+  expect(dl.suggestedFilename()).toMatch(/^commandes_aujourd-hui_\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const zip = await readZip((await dl.path())!);
+  expect([...zip.keys()]).toEqual(expect.arrayContaining(["[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/styles.xml"]));
+  const sheet = zip.get("xl/worksheets/sheet1.xml")!;
+  expect(sheet).toContain('<autoFilter ref="A1:D4"/>');
+  expect(sheet).toContain('state="frozen"');
+  expect(sheet).toMatch(/<c r="A1" s="1" t="inlineStr"><is><t xml:space="preserve">N° Commande<\/t>/); // en-tête stylé
+  expect(sheet).toMatch(/<c r="B2" s="\d+"><v>1250000<\/v><\/c>/); // montant : nombre
+  expect(sheet).toMatch(/<c r="C2" s="\d+"><v>46315<\/v><\/c>/); // 20/10/2026 : date Excel
+  expect(sheet).toContain('<t xml:space="preserve">690000000</t>'); // téléphone : texte
+  expect(sheet).toContain('<t xml:space="preserve">CMD-0001</t>');
+  expect(zip.get("xl/styles.xml")).toContain('formatCode="dd/mm/yyyy"');
+  await expectWellFormed(page, zip);
+});
+
+test("export Word : papier à en-tête, champs sans limite, en-tête de tableau répété", async ({ page }) => {
+  await openCommandes(page, 3);
+  await exportAs(page, "#btn-commande-pdf", "docx");
+  await expect(page.locator("#modal-pdf-fields-title")).toHaveText("Choisir les champs à exporter (Word)");
+  await expect(page.locator("#btn-pdf-fields-confirm")).toHaveText("Générer le document Word");
+  await expect(page.locator('#modal-pdf-fields [data-fields-preset="all"]')).toBeVisible(); // plus de maximum
+  await expect(page.locator("#pdf-fields-available input:checked")).toHaveCount(7);
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.click("#btn-pdf-fields-confirm")]);
+  expect(dl.suggestedFilename()).toMatch(/^commandes_aujourd-hui_\d{4}-\d{2}-\d{2}\.docx$/);
+  const zip = await readZip((await dl.path())!);
+  const doc = zip.get("word/document.xml")!;
+  expect(doc).toContain("JTrucks Monitor — Commandes");
+  expect(doc).toMatch(/Période : Aujourd.hui/);
+  expect(doc).toContain("3 lignes exportées");
+  expect(doc).toContain("<w:tblHeader/>");
+  expect(doc).toContain('w:orient="landscape"'); // 7 champs : paysage, comme le PDF
+  expect(doc).toContain("CMD-0001");
+  expect(zip.get("word/header1.xml")).toContain('r:embed="rIdBg"');
+  expect([...zip.keys()]).toContain("word/media/fond.jpeg"); // fond paysage du PDF
+  expect(zip.get("word/footer1.xml")).toContain("NUMPAGES");
+  await expectWellFormed(page, zip);
+
+  // Le menu redemande un PDF ensuite : fenêtre et bouton reviennent au PDF.
+  await exportAs(page, "#btn-commande-pdf", "pdf");
+  await expect(page.locator("#modal-pdf-fields-title")).toHaveText("Choisir les champs à exporter (PDF)");
+});
+
+test("fiche : export Excel (une feuille par sous-tableau) et Word", async ({ page }) => {
+  await openApp(page);
+  await seedDetailData(page);
+  await openRowDetail(page, "facturation", "tbody-facturation");
+  const [x] = await Promise.all([page.waitForEvent("download"), ficheExport(page, "xlsx")]);
+  expect(x.suggestedFilename()).toMatch(/^fiche-f-100_\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const xz = await readZip((await x.path())!);
+  expect(xz.get("xl/workbook.xml")).toContain('name="Fiche"');
+  expect(xz.get("xl/workbook.xml")).toContain('name="Lignes de facture"');
+  expect(xz.get("xl/worksheets/sheet1.xml")).toContain("ACME");
+  expect(xz.get("xl/worksheets/sheet2.xml")).toContain("Transport Douala-Yaoundé");
+  expect(xz.get("xl/worksheets/sheet2.xml")).toMatch(/<v>2000000<\/v>/); // « 2 000 000 FCFA » → nombre
+  await expectWellFormed(page, xz);
+  await expect(drawer(page).locator(".export-menu__list")).toBeHidden(); // la liste se referme après l'export
+
+  const [w] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), ficheExport(page, "docx")]);
+  expect(w.suggestedFilename()).toMatch(/^fiche-f-100_\d{4}-\d{2}-\d{2}\.docx$/);
+  const wz = await readZip((await w.path())!);
+  const doc = wz.get("word/document.xml")!;
+  expect(doc).toContain("JTrucks Monitor — Fiche F-100");
+  expect(doc).toContain("Lignes de facture");
+  expect(doc).toContain("Transport Douala-Yaoundé");
+  await expectWellFormed(page, wz);
+});
+
+test("Facturation : export Word facture par facture, comme le PDF", async ({ page }) => {
+  await openApp(page);
+  await seedDetailData(page);
+  await page.evaluate(() => (window as any).switchTab("facturation"));
+  const custom = '.btn-export-pdf[data-pdf-custom="facturation"]';
+  await exportAs(page, custom, "docx");
+  await expect(page.locator("#modal-pdf-fields-facturation-title")).toHaveText("Export Word — Facturation");
+  await expect(page.locator("#btn-pdf-facturation-confirm")).toHaveText("Générer le document Word");
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.click("#btn-pdf-facturation-confirm")]);
+  expect(dl.suggestedFilename()).toMatch(/^facturation_aujourd-hui_\d{4}-\d{2}-\d{2}\.docx$/);
+  const zip = await readZip((await dl.path())!);
+  const doc = zip.get("word/document.xml")!;
+  expect(doc).toContain("JTrucks Monitor — Facturation");
+  expect(doc).toContain("Lignes de facture");
+  expect(doc).toContain("Transport Douala-Yaoundé");
+  expect(doc).toContain("Aucune ligne de facture"); // F-101
+  await expectWellFormed(page, zip);
+
+  await exportAs(page, custom, "pdf");
+  await expect(page.locator("#modal-pdf-fields-facturation-title")).toHaveText("Export PDF — Facturation");
+});
+
+test("Employés et Parc de véhicules : tous les champs des fiches Administration", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    Store.employes = [{ matricule: "M1", nom: "Doe", prenoms: "John", fonction: "Chauffeur", telephone: "690000000", lieu_service: "Douala",
+      email: "j@x.cm", date_embauche: "2020-01-15", permis_conduire: "C", uuid: "x" }];
+    Store.vehicules = [{ immatriculation: "LT-1", categorie: "Tracteur", identifiant: "T1", chassis_tr: "CH1", marque: "Volvo", modele: "FH", annee: 2019, couleur: "Blanc" }];
+    (window as any).switchTab("administration");
+    (window as any).renderAdministration();
+  });
+  const cols = await page.evaluate(() => ColumnManager.describe());
+  expect(cols.employes.all).toEqual(expect.arrayContaining(["Matricule", "Prénom", "Lieu", "Email", "Date embauche", "Permis conduire"]));
+  for (const no of ["UUID", "Prenoms", "Lieu service"]) expect(cols.employes.all).not.toContain(no);
+  expect(cols["vehicules-parc"].all).toEqual(expect.arrayContaining(["Châssis", "Annee", "Couleur"]));
+  expect(cols["vehicules-parc"].all).not.toContain("Chassis tr");
+  await expect(page.locator("#tbody-employes")).toContainText("15/01/2020"); // date formatée
 });

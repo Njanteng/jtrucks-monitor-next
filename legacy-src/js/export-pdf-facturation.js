@@ -46,6 +46,7 @@ function formatFacturationPdfValue(value, key, row) {
  * ══════════════════════════════════════════════════════════════════
  */
 const FacturationPdfState = {
+  format: "pdf", // "pdf" ou "docx" (Word, demandé par le menu « Exporter »)
   rows: [], // factures sources (déjà filtrées période + recherche en cours)
   filtersLine: "",
   factureHeaders: [], // clés brutes disponibles (facture)
@@ -91,7 +92,7 @@ function renderFacturationPdfFieldLists() {
     avail.innerHTML = headers
       .map((h, i) => {
         const checked = selected.includes(i);
-        const maxReached = !checked && selected.length >= 8 && availId === "pdf-facture-fields-available";
+        const maxReached = false; // plus de maximum de champs
         return `<label class="pdf-field-check${maxReached ? " pdf-field-check--disabled" : ""}">
           <input type="checkbox" data-section="${availId}" data-field-index="${i}" ${checked ? "checked" : ""} ${maxReached ? "disabled" : ""} />
           <span>${getColumnHeaderLabel(labelModuleKey, h)}</span>
@@ -128,12 +129,13 @@ function renderFacturationPdfFieldLists() {
     // simplement rien à cocher — le PDF affichera alors "Aucune ligne de
     // facture" pour chaque facture, sans bloquer la génération).
     const ligneOk = FacturationPdfState.ligneHeaders.length === 0 || FacturationPdfState.ligneSelected.length >= 1;
-    confirmBtn.disabled = FacturationPdfState.factureSelected.length < 3 || !ligneOk;
+    confirmBtn.disabled = FacturationPdfState.factureSelected.length < 1 || !ligneOk;
   }
 }
 
-/** Ouvre la modale de sélection des champs (facture + lignes de facture). */
+/** Ouvre la modale de sélection des champs (facture + lignes de facture), pour un PDF ou un document Word. */
 function openFacturationPdfExportModal() {
+  const format = ExportFormat.take("pdf") === "docx" ? "docx" : "pdf";
   const sourceRows = typeof getFacturationExportRows === "function" ? getFacturationExportRows() : [];
   const factureHeaders = collectDynamicColumns(sourceRows, "facturation_principale");
   const rows = filterFacturationRowsBySearch(sourceRows, factureHeaders);
@@ -146,6 +148,7 @@ function openFacturationPdfExportModal() {
   const allLignes = collectAllFacturelignes(rows);
   const ligneHeaders = collectDynamicColumns(allLignes, "facturelignes");
 
+  FacturationPdfState.format = format;
   FacturationPdfState.rows = rows;
   FacturationPdfState.factureHeaders = factureHeaders;
   FacturationPdfState.factureSelected = factureHeaders.slice(0, Math.min(5, factureHeaders.length)).map((_, i) => i);
@@ -162,6 +165,11 @@ function openFacturationPdfExportModal() {
   FacturationPdfState.filtersLine = filterParts.join("   •   ");
 
   renderFacturationPdfFieldLists();
+  const isWord = format === "docx";
+  const titleEl = document.getElementById("modal-pdf-fields-facturation-title");
+  if (titleEl) titleEl.textContent = isWord ? "Export Word — Facturation" : "Export PDF — Facturation";
+  const confirmEl = document.getElementById("btn-pdf-facturation-confirm");
+  if (confirmEl) confirmEl.textContent = isWord ? "Générer le document Word" : "Générer le PDF";
 
   const modalEl = document.getElementById("modal-pdf-fields-facturation");
   if (modalEl && window.bootstrap) {
@@ -174,6 +182,12 @@ function initFacturationPdfFieldsModal() {
   const confirmBtn = document.getElementById("btn-pdf-facturation-confirm");
   if (!modalEl || !confirmBtn) return;
 
+  // Export lancé pendant l'animation d'ouverture (Bootstrap ignore alors hide()) : fermeture à la fin de l'animation.
+  modalEl.addEventListener("shown.bs.modal", () => {
+    if (modalEl.dataset.hideRequested) window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+  });
+  modalEl.addEventListener("hidden.bs.modal", () => delete modalEl.dataset.hideRequested);
+
   modalEl.addEventListener("click", (e) => {
     const checkbox = e.target.closest("input[data-field-index][data-section]");
     if (checkbox) {
@@ -182,10 +196,6 @@ function initFacturationPdfFieldsModal() {
       const isFacture = section === "pdf-facture-fields-available";
       const selectedArr = isFacture ? FacturationPdfState.factureSelected : FacturationPdfState.ligneSelected;
       if (checkbox.checked) {
-        if (isFacture && selectedArr.length >= 8) {
-          checkbox.checked = false;
-          return;
-        }
         selectedArr.push(idx);
       } else {
         const pos = selectedArr.indexOf(idx);
@@ -222,13 +232,17 @@ function initFacturationPdfFieldsModal() {
 
   confirmBtn.addEventListener("click", async () => {
     const ligneOk = FacturationPdfState.ligneHeaders.length === 0 || FacturationPdfState.ligneSelected.length >= 1;
-    if (FacturationPdfState.factureSelected.length < 3 || !ligneOk) return;
-    if (window.bootstrap) window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    if (FacturationPdfState.factureSelected.length < 1 || !ligneOk) return;
+    if (window.bootstrap) {
+      modalEl.dataset.hideRequested = "1"; // effacé à la fermeture effective (hidden.bs.modal)
+      window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    }
 
     const factureFieldKeys = FacturationPdfState.factureSelected.map((i) => FacturationPdfState.factureHeaders[i]);
     const ligneFieldKeys = FacturationPdfState.ligneSelected.map((i) => FacturationPdfState.ligneHeaders[i]);
 
-    await generateFacturationPdf(FacturationPdfState.rows, factureFieldKeys, ligneFieldKeys, FacturationPdfState.filtersLine);
+    const generate = FacturationPdfState.format === "docx" ? generateFacturationDocx : generateFacturationPdf;
+    await generate(FacturationPdfState.rows, factureFieldKeys, ligneFieldKeys, FacturationPdfState.filtersLine);
   });
 }
 
@@ -336,7 +350,7 @@ async function generateFacturationPdf(rows, factureFieldKeys, ligneFieldKeys, fi
         body,
         startY: y,
         margin: { left: marginLeft, right: marginRight, top: marginTop, bottom: marginBottom },
-        styles: { fontSize: orientation === "landscape" ? 8 : 9, cellPadding: 5, overflow: "linebreak" },
+        styles: { ...exportTableStyle(ligneFieldKeys.length, orientation), overflow: "linebreak" },
         headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: "bold" },
         alternateRowStyles: { fillColor: [245, 247, 250] }
       });

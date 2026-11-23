@@ -246,7 +246,79 @@ function isFilledRow(viewName, row) {
 }
 
 /**
- * Ligne d'une nouvelle vue → ligne au format de l'ancienne vue jtrucks_*,
+ * « Tous les champs de la vue » : en plus des champs repris par
+ * VIEW_FIELD_MAPS (noms historiques, lus par les calculs), CHAQUE champ
+ * renvoyé par FormSolution est gardé sur la ligne et devient une colonne :
+ *  - sous-objet mis à plat : commande.Client.adresse → clé "Client_adresse",
+ *    libellé « Client › Adresse » (VIEW_EXTRA_LABELS, lu par humanizeFieldKey) ;
+ *  - liste de valeurs simples → texte « a, b, c » ;
+ *  - liste d'objets (Evenements, Materiel, Motifs, Briefings…) → gardée telle
+ *    quelle : elle s'affiche dans le panneau de détail, jamais en colonne ;
+ *  - un champ déjà repris par VIEW_FIELD_MAPS n'est jamais dupliqué.
+ * L'objet métier de la vue est toujours parcouru, même repris en entier
+ * (ex. `carburation`) : ses champs simples deviennent des colonnes, sauf ceux
+ * déjà lus par une colonne calculée (VIEW_DERIVED_PATHS). Un sous-objet repris
+ * en entier (ex. guerite.Materiel) reste, lui, affiché par son module.
+ */
+const VIEW_EXTRA_LABELS = {};
+
+/** Champs déjà affichés par une colonne calculée : pas de colonne en double. */
+const VIEW_DERIVED_PATHS = {
+  // Colonnes « demande_* » et Volume du tableau Carburation (tables.js).
+  carburation: [
+    "carburation.Demande.motif", "carburation.Demande.date", "carburation.Demande.demandeur",
+    "carburation.Demande.lieu", "carburation.Demande.chauffeur", "carburation.Demande.numero_voyage",
+    "carburation.Demande.quantite"
+  ]
+};
+
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isScalarList = (v) => Array.isArray(v) && v.every((x) => x === null || typeof x !== "object");
+
+function humanizeSegment(s) {
+  const t = String(s).replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : String(s);
+}
+
+/** Ajoute à `out` les champs de `row` qui ne sont pas encore repris. */
+function addRemainingViewFields(viewName, row, map, out) {
+  const consumed = new Set(VIEW_DERIVED_PATHS[viewName] || []);
+  Object.values(map).forEach((p) => {
+    if (typeof p === "string") consumed.add(p);
+    else if (Array.isArray(p)) p.forEach((x) => consumed.add(x));
+  });
+  const taken = new Set(Object.keys(out).map((k) => k.toLowerCase()));
+  Object.keys(map).forEach((k) => taken.add(k.toLowerCase()));
+
+  const put = (segments, value) => {
+    let key = segments.join("_");
+    if (taken.has(key.toLowerCase())) key = `${viewName}_${key}`;
+    for (let i = 2; taken.has(key.toLowerCase()); i++) key = `${segments.join("_")}_${i}`;
+    taken.add(key.toLowerCase());
+    out[key] = isScalarList(value) ? value.filter((x) => x !== null && x !== "").join(", ") : value;
+    if (!VIEW_EXTRA_LABELS[key]) VIEW_EXTRA_LABELS[key] = segments.map(humanizeSegment).join(" › ");
+  };
+
+  const walk = (obj, path, segments) => {
+    Object.entries(obj).forEach(([k, v]) => {
+      const p = `${path}.${k}`;
+      if (v === undefined || consumed.has(p)) return;
+      if (isPlainObject(v)) return walk(v, p, segments.concat(k));
+      put(segments.concat(k), v);
+    });
+  };
+
+  Object.entries(row).forEach(([k, v]) => {
+    if (k === viewName && isPlainObject(v)) return walk(v, k, []); // champs métier, sans préfixe
+    if (consumed.has(k) || k === "uuid" || v === undefined) return;
+    if (isPlainObject(v)) return walk(v, k, [k]);
+    put([k], v);
+  });
+}
+
+/**
+ * Ligne d'une nouvelle vue → ligne au format de l'ancienne vue jtrucks_*
+ * (+ tous les autres champs de la vue, cf. addRemainingViewFields),
  * ou null pour un dossier vide (cf. isFilledRow).
  */
 function normalizeRow(viewName, row) {
@@ -261,6 +333,7 @@ function normalizeRow(viewName, row) {
     else v = getPath(row, path);
     if (v !== undefined) out[key] = v;
   });
+  addRemainingViewFields(viewName, row, map, out);
   return out;
 }
 
@@ -686,6 +759,7 @@ function extractEmployesAndVehicules() {
     const key = e.matricule || e.email || JSON.stringify(e);
     if (!empMap.has(key)) {
       empMap.set(key, {
+        ...e, // tous les champs de la fiche (affichés dans le tableau Employés)
         matricule: e.matricule || "",
         civilite: e.civilite || "",
         nom: e.nom || "",

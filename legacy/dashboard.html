@@ -1312,11 +1312,11 @@
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title" id="modal-pdf-fields-title">Choisir les champs à exporter (3 à 8)</h5>
+          <h5 class="modal-title" id="modal-pdf-fields-title">Choisir les champs à exporter</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
         </div>
         <div class="modal-body">
-          <p class="pdf-fields-hint">Sélectionnez de 3 à 8 champs : ils apparaîtront dans le PDF, dans l'ordre choisi ci-dessous. À partir de 6 champs, le PDF passe en paysage.</p>
+          <p class="pdf-fields-hint">Cochez les champs à exporter : ils apparaîtront dans l'ordre choisi ci-dessous. À partir de 6 champs, le PDF passe en paysage.</p>
           <div class="pdf-fields-scope" id="pdf-fields-scope" hidden>
             <span class="pdf-fields-scope__label">Lignes à exporter</span>
             <label><input type="radio" name="pdf-fields-scope" value="all" checked /> Toutes les lignes <strong id="pdf-scope-all"></strong></label>
@@ -1353,8 +1353,8 @@
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
         </div>
         <div class="modal-body">
-          <div class="pdf-fields-selected-label">1. Informations de la facture (3 à 8 champs)</div>
-          <p class="pdf-fields-hint">Sélectionnez de 3 à 8 champs : ils apparaîtront comme informations principales de chaque facture, dans l'ordre choisi ci-dessous.</p>
+          <div class="pdf-fields-selected-label">1. Informations de la facture (au moins 1 champ)</div>
+          <p class="pdf-fields-hint">Sélectionnez les champs (au moins 1) : ils apparaîtront comme informations principales de chaque facture, dans l'ordre choisi ci-dessous.</p>
           <div id="pdf-facture-fields-available" class="pdf-fields-list"></div>
           <ul id="pdf-facture-fields-selected" class="pdf-fields-selected"></ul>
 

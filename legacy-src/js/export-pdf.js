@@ -161,7 +161,7 @@ async function generateAndDownloadPdf(headers, rows, title, filtersLine) {
     head: [headers.map(cleanPdfCellText)],
     body: rows.map((row) => row.map(cleanPdfCellText)),
     startY: marginTop + 46,
-    styles: { fontSize: orientation === "landscape" ? 8 : 9, cellPadding: 5, overflow: "linebreak" },
+    styles: { ...exportTableStyle(headers.length, orientation), overflow: "linebreak" },
     headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: "bold" },
     alternateRowStyles: { fillColor: [245, 247, 250] },
     // `top` est indispensable ici : sans lui, autoTable retombe sur sa
@@ -200,8 +200,33 @@ async function generateAndDownloadPdf(headers, rows, title, filtersLine) {
  * dans index.html.
  * ══════════════════════════════════════════════════════════════════
  */
+/**
+ * Formats de la fenêtre de choix des champs : au moins 1 champ, sans maximum,
+ * pour les quatre formats. En PDF / Word, la police du tableau se réduit
+ * avec le nombre de colonnes (exportTableStyle) pour que tout tienne en largeur.
+ */
+const EXPORT_FIELD_FORMATS = {
+  csv: { name: "CSV", min: 1, max: Infinity, confirm: "Exporter en CSV" },
+  xlsx: { name: "Excel", min: 1, max: Infinity, confirm: "Exporter en Excel" },
+  pdf: { name: "PDF", min: 1, max: Infinity, confirm: "Générer le PDF" },
+  docx: { name: "Word", min: 1, max: Infinity, confirm: "Générer le document Word" }
+};
+
+/**
+ * Taille du texte (pt) et marge des cellules d'un tableau PDF / Word selon son
+ * nombre de colonnes : inchangé jusqu'à 8 colonnes, puis de plus en plus petit
+ * (6 pt au minimum) pour que toutes les colonnes tiennent sur la largeur A4.
+ */
+function exportTableStyle(columnCount, orientation) {
+  const base = orientation === "landscape" ? 8 : 9;
+  if (columnCount <= 8) return { fontSize: base, cellPadding: 5 };
+  if (columnCount <= 12) return { fontSize: 7, cellPadding: 4 };
+  if (columnCount <= 18) return { fontSize: 6.5, cellPadding: 3 };
+  return { fontSize: 6, cellPadding: 2 };
+}
+
 const PdfFieldsState = {
-  format: "pdf", // "pdf" (3 à 8 champs) ou "csv" (au moins 1, sans maximum)
+  format: "pdf", // clé de EXPORT_FIELD_FORMATS
   min: 3,
   max: 8,
   tableKey: "",
@@ -274,21 +299,23 @@ function getFieldsScopeRows() {
   return chosen && chosen.value === "page" && page ? page : PdfFieldsState.rows;
 }
 
-/** Textes de la fenêtre selon le format (PDF : 3 à 8 champs ; CSV : libre). */
+/** Textes de la fenêtre selon le format (nombre de champs libre ; texte prévu pour un éventuel maximum). */
 function applyFieldsModalTexts() {
-  const isCsv = PdfFieldsState.format === "csv";
+  const fmt = EXPORT_FIELD_FORMATS[PdfFieldsState.format];
+  const free = !Number.isFinite(fmt.max);
+  const doc = PdfFieldsState.format === "docx" ? "le document Word" : PdfFieldsState.format === "xlsx" ? "le fichier Excel" : `le ${fmt.name}`;
   const title = document.getElementById("modal-pdf-fields-title");
   const hint = document.querySelector("#modal-pdf-fields .pdf-fields-hint");
   const confirmBtn = document.getElementById("btn-pdf-fields-confirm");
   const allBtn = document.querySelector('#modal-pdf-fields [data-fields-preset="all"]');
-  if (title) title.textContent = isCsv ? "Choisir les champs à exporter (CSV)" : "Choisir les champs à exporter (PDF, 3 à 8)";
+  if (title) title.textContent = `Choisir les champs à exporter (${fmt.name}${free ? "" : `, ${fmt.min} à ${fmt.max}`})`;
   if (hint) {
-    hint.textContent = isCsv
-      ? "Cochez les champs à inclure dans le fichier CSV. Ils seront exportés dans l'ordre indiqué ci-dessous ; utilisez les flèches pour le modifier."
-      : "Cochez de 3 à 8 champs : ils apparaîtront dans le PDF, dans l'ordre indiqué ci-dessous. Utilisez les flèches pour le modifier.";
+    hint.textContent = free
+      ? `Cochez les champs à inclure dans ${doc}. Ils seront exportés dans l'ordre indiqué ci-dessous ; utilisez les flèches pour le modifier.`
+      : `Cochez de ${fmt.min} à ${fmt.max} champs : ils apparaîtront dans ${doc}, dans l'ordre indiqué ci-dessous. Utilisez les flèches pour le modifier.`;
   }
-  if (confirmBtn) confirmBtn.textContent = isCsv ? "Exporter en CSV" : "Générer le PDF";
-  if (allBtn) allBtn.hidden = Number.isFinite(PdfFieldsState.max); // « Tout cocher » impossible avec un maximum (PDF)
+  if (confirmBtn) confirmBtn.textContent = fmt.confirm;
+  if (allBtn) allBtn.hidden = !free; // « Tout cocher » impossible avec un maximum (PDF, Word)
 }
 
 /** Présélection : colonnes actuellement AFFICHÉES à l'écran (dans la limite du maximum). */
@@ -298,20 +325,25 @@ function defaultFieldSelection(headers, tableKey, max) {
   return idx.slice(0, Number.isFinite(max) ? max : idx.length);
 }
 
-/** Ouvre la modale de sélection des champs ; 3 à 8 colonnes, dans l'ordre choisi. */
+/**
+ * Ouvre la modale de sélection des champs (sans limite), dans l'ordre choisi.
+ * Format PDF, ou Word quand le menu « Exporter » le demande (ExportFormat, export-menu.js).
+ */
 function openPdfFieldsModal(headers, rows, title, filtersLine, tableKey, scope) {
-  return openFieldsModal("pdf", headers, rows, title, filtersLine, tableKey, scope);
+  const format = ExportFormat.take("pdf") === "docx" ? "docx" : "pdf";
+  return openFieldsModal(format, headers, rows, title, filtersLine, tableKey, scope);
 }
 
-/** Export CSV : même fenêtre à cases à cocher que le PDF, sans limite de champs. */
+/** Export CSV (ou Excel, demandé par le menu « Exporter ») : même fenêtre, sans limite de champs. */
 function openCsvFieldsModal(headers, rows, title, tableKey, scope) {
-  return openFieldsModal("csv", headers, rows, title, "", tableKey, scope);
+  const format = ExportFormat.take("csv") === "xlsx" ? "xlsx" : "csv";
+  return openFieldsModal(format, headers, rows, title, "", tableKey, scope);
 }
 
 function openFieldsModal(format, headers, rows, title, filtersLine, tableKey, scope) {
   PdfFieldsState.format = format;
-  PdfFieldsState.min = format === "csv" ? 1 : 3;
-  PdfFieldsState.max = format === "csv" ? Infinity : 8;
+  PdfFieldsState.min = EXPORT_FIELD_FORMATS[format].min;
+  PdfFieldsState.max = EXPORT_FIELD_FORMATS[format].max;
   PdfFieldsState.tableKey = tableKey || "";
   PdfFieldsState.headers = headers;
   PdfFieldsState.rows = rows;
@@ -343,6 +375,11 @@ function initPdfFieldsModal() {
 
   const modalEl = document.getElementById("modal-pdf-fields");
   modalEl?.addEventListener("shown.bs.modal", () => {
+    // Export lancé pendant l'animation d'ouverture (Bootstrap ignore alors hide()) : on ferme maintenant.
+    if (modalEl.dataset.hideRequested) {
+      window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+      return;
+    }
     if (modalEl.classList.contains("modal--stacked")) {
       document.querySelectorAll(".modal-backdrop").forEach((backdrop, index, all) => {
         backdrop.classList.toggle("modal-backdrop--stacked", index === all.length - 1);
@@ -351,6 +388,7 @@ function initPdfFieldsModal() {
     confirmBtn.focus();
   });
   modalEl?.addEventListener("hidden.bs.modal", () => {
+    delete modalEl.dataset.hideRequested;
     document.querySelectorAll(".modal-backdrop").forEach((backdrop) => backdrop.classList.remove("modal-backdrop--stacked"));
     const parent = document.getElementById(modalEl.dataset.returnFocusModal || "");
     modalEl.classList.remove("modal--stacked");
@@ -414,29 +452,34 @@ function initPdfFieldsModal() {
 
   confirmBtn.addEventListener("click", async () => {
     if (PdfFieldsState.selected.length < PdfFieldsState.min) {
+      const fmt = EXPORT_FIELD_FORMATS[PdfFieldsState.format];
       notify(
-        PdfFieldsState.format === "csv"
+        fmt.min <= 1
           ? "Sélectionnez au moins un champ à exporter."
-          : "Sélectionnez au moins 3 champs pour générer le PDF.",
+          : `Sélectionnez au moins ${fmt.min} champs pour générer le ${fmt.name === "Word" ? "document Word" : fmt.name}.`,
         "warning"
       );
       return;
     }
     const modalEl = document.getElementById("modal-pdf-fields");
     if (modalEl && window.bootstrap) {
+      modalEl.dataset.hideRequested = "1"; // effacé à la fermeture effective (hidden.bs.modal)
       window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
     }
     const selectedHeaders = PdfFieldsState.selected.map((i) => PdfFieldsState.headers[i]);
     const baseRows = getFieldsScopeRows(); // toutes les lignes filtrées, ou la page affichée
     const pageOnly = baseRows !== PdfFieldsState.rows;
     const selectedRows = baseRows.map((row) => PdfFieldsState.selected.map((i) => row[i]));
+    const fileOptions = { noPeriod: !!(PdfFieldsState.scope && PdfFieldsState.scope.noPeriod) };
     if (PdfFieldsState.format === "csv") {
-      downloadCsvRows(selectedHeaders, selectedRows, PdfFieldsState.title, {
-        noPeriod: !!(PdfFieldsState.scope && PdfFieldsState.scope.noPeriod)
-      });
+      downloadCsvRows(selectedHeaders, selectedRows, PdfFieldsState.title, fileOptions);
       return;
     }
-    // Pied du PDF : le nombre de lignes exportées suit le choix (toutes / page affichée).
+    if (PdfFieldsState.format === "xlsx") {
+      await downloadXlsxRows(selectedHeaders, selectedRows, PdfFieldsState.title, fileOptions);
+      return;
+    }
+    // Pied du PDF / Word : le nombre de lignes exportées suit le choix (toutes / page affichée).
     const n = selectedRows.length;
     const filtersLine = pageOnly
       ? PdfFieldsState.filtersLine.replace(
@@ -444,6 +487,10 @@ function initPdfFieldsModal() {
           `${formatNumber(n)} $1${n > 1 ? "s" : ""} exportée${n > 1 ? "s" : ""} (page affichée)`
         )
       : PdfFieldsState.filtersLine;
+    if (PdfFieldsState.format === "docx") {
+      await generateAndDownloadDocx(selectedHeaders, selectedRows, PdfFieldsState.title, filtersLine, fileOptions);
+      return;
+    }
     await generateAndDownloadPdf(selectedHeaders, selectedRows, PdfFieldsState.title, filtersLine);
   });
 }

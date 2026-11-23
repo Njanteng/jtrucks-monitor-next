@@ -483,6 +483,7 @@ function openStatDetail(blockKey) {
       </div>
       <div class="data-table-wrap data-table-wrap--scroll"><table class="data-table"><thead id="thead-stat-detail-${blockKey}"></thead><tbody id="tbody-stat-detail-${blockKey}"></tbody></table></div>
       <div class="stat-pagination" id="pagination-stat-detail-${blockKey}"></div>`;
+    ExportMenu.enhance(body); // CSV + PDF -> menu « Exporter » (CSV, Excel, PDF, Word)
 
     const thead = document.getElementById(`thead-stat-detail-${blockKey}`);
     if (thead) thead.innerHTML = statDetailTheadHtml(cfg.columns);
@@ -789,6 +790,7 @@ function openKpiDrilldown(id) {
       <div class="search-result-count" id="search-kpi-drilldown-count"></div>
       <div class="data-table-wrap data-table-wrap--scroll"><table class="data-table"><thead id="thead-kpi-drilldown"></thead><tbody id="tbody-kpi-drilldown"></tbody></table></div>
       <div class="stat-pagination" id="pagination-kpi-drilldown"></div>`;
+    ExportMenu.enhance(body); // CSV + PDF -> menu « Exporter » (CSV, Excel, PDF, Word)
   }
 
   if (detail.statTable && detail.columns) {
@@ -2225,6 +2227,42 @@ function renderCommande() {
 
 /* ───────── Administration ───────── */
 
+/**
+ * « Tous les champs de la vue » pour les tableaux à colonnes fixes (Employés,
+ * Parc de véhicules) : les colonnes prioritaires d'abord (`baseColumns`, lignes
+ * construites par `toBaseRow`), puis CHAQUE autre champ simple présent dans les
+ * fiches Administration, avec son libellé humanisé et sa valeur formatée
+ * (dates JJ/MM/AAAA, montants…). `consumedKeys` : champs source déjà repris
+ * sous un autre nom (ex. prenoms → Prénom). Les champs techniques restent cachés.
+ * @returns {{rows: object[], columns: {key: string, label: string, type?: string}[]}}
+ */
+function withAllSourceFields(sourceRows, toBaseRow, baseColumns, consumedKeys) {
+  const used = new Set(baseColumns.map((c) => c.key.toLowerCase()).concat(consumedKeys.map((k) => k.toLowerCase())));
+  const extraKeys = [];
+  (sourceRows || []).forEach((src) =>
+    Object.keys(src || {}).forEach((k) => {
+      const lk = k.toLowerCase();
+      if (used.has(lk) || k.startsWith("_") || DYNAMIC_COLUMNS_EXCLUDED.has(lk)) return;
+      used.add(lk);
+      extraKeys.push(k);
+    })
+  );
+  const keys = filterOutListColumns(extraKeys, sourceRows);
+  const fixedType = (k) => {
+    const t = inferDynamicCellType(k);
+    return t === "ref" || t === "badge" ? t : t === "date" ? "mono" : t === "money" ? "money" : undefined;
+  };
+  const columns = baseColumns.concat(keys.map((k) => ({ key: `src:${k}`, label: humanizeFieldKey(k), type: fixedType(k) })));
+  const rows = (sourceRows || []).map((src) => {
+    const row = toBaseRow(src);
+    keys.forEach((k) => {
+      row[`src:${k}`] = formatDynamicCellValue(src[k], inferDynamicCellType(k), k, null);
+    });
+    return row;
+  });
+  return { rows, columns };
+}
+
 function renderAdministration() {
   const stats = computeAdminStats();
   fillKpiGrid("kpi-admin", [
@@ -2264,20 +2302,17 @@ function renderAdministration() {
   );
 
   const missionSet = buildChauffeurMissionSet();
-  initPaginatedDynamicTable({
-    tbodyId: "tbody-employes",
-    searchInputId: "search-employes",
-    countId: "search-employes-count",
-    paginationId: "pagination-employes",
-    rows: Store.employes.map((e) => ({
+  const employes = withAllSourceFields(
+    Store.employes,
+    (e) => ({
       matricule: e.matricule || "—",
       nom: e.nom || "—",
       prenom: e.prenoms || "—",
       fonction: e.fonction || "—",
       telephone: e.telephone || "—",
       lieu: e.lieu_service || "—"
-    })),
-    columns: [
+    }),
+    [
       { key: "matricule", label: "Matricule", type: "ref" },
       { key: "nom", label: "Nom" },
       { key: "prenom", label: "Prénom" },
@@ -2285,6 +2320,15 @@ function renderAdministration() {
       { key: "telephone", label: "Téléphone", type: "mono" },
       { key: "lieu", label: "Lieu" }
     ],
+    ["prenoms", "lieu_service"]
+  );
+  initPaginatedDynamicTable({
+    tbodyId: "tbody-employes",
+    searchInputId: "search-employes",
+    countId: "search-employes-count",
+    paginationId: "pagination-employes",
+    rows: employes.rows,
+    columns: employes.columns,
     pageSize: 100,
     csvBtnId: "btn-employes-csv",
     pdfBtnId: "btn-employes-pdf",
@@ -2293,12 +2337,9 @@ function renderAdministration() {
   void missionSet;
 
   const vehMission = buildVehiculeMissionSet();
-  initPaginatedDynamicTable({
-    tbodyId: "tbody-vehicules-parc",
-    searchInputId: "search-vehicules-parc",
-    countId: "search-vehicules-parc-count",
-    paginationId: "pagination-vehicules-parc",
-    rows: Store.vehicules.map((v) => ({
+  const vehicules = withAllSourceFields(
+    Store.vehicules,
+    (v) => ({
       immatriculation: v.immatriculation || "—",
       categorie: v.categorie || "—",
       identifiant: v.identifiant || "—",
@@ -2306,8 +2347,8 @@ function renderAdministration() {
       marque: v.marque || "—",
       modele: v.modele || "—",
       statut: isVehiculeInMission(v, vehMission) ? "En mission" : "Disponible"
-    })),
-    columns: [
+    }),
+    [
       { key: "immatriculation", label: "Immatriculation", type: "ref" },
       { key: "categorie", label: "Catégorie" },
       { key: "identifiant", label: "Identifiant", type: "ref" },
@@ -2316,6 +2357,15 @@ function renderAdministration() {
       { key: "modele", label: "Modèle" },
       { key: "statut", label: "Statut", type: "badge" }
     ],
+    ["chassis_tr"]
+  );
+  initPaginatedDynamicTable({
+    tbodyId: "tbody-vehicules-parc",
+    searchInputId: "search-vehicules-parc",
+    countId: "search-vehicules-parc-count",
+    paginationId: "pagination-vehicules-parc",
+    rows: vehicules.rows,
+    columns: vehicules.columns,
     pageSize: 100,
     csvBtnId: "btn-vehicules-parc-csv",
     pdfBtnId: "btn-vehicules-parc-pdf",
