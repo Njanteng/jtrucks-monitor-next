@@ -33,7 +33,7 @@ const nextConfig = {
   poweredByHeader: false,
   // Page 404 unique pour TOUTE adresse inconnue (app/global-not-found.tsx) : l'application a
   // plusieurs mises en page racine (tableau de bord, connexion), donc pas de not-found.tsx commun.
-  experimental: { globalNotFound: true },
+  experimental: { globalNotFound: true, agentUpgrade: "security" },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
