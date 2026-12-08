@@ -123,7 +123,7 @@
           <!-- Ligne 1 — Cartes de synthèse (non cliquables) -->
           <div class="row g-3 mb-3">
             <div class="col-md-6">
-              <div class="big-card big-card--summary" id="big-card-ca">
+              <div class="big-card big-card--summary" data-source="Commande" id="big-card-ca">
                 <div class="big-card__header">
                   <div class="big-card__icon primary"><i class="bi bi-currency-exchange"></i></div>
                   <div class="big-card__title">Finance</div>
@@ -138,7 +138,7 @@
               </div>
             </div>
             <div class="col-md-6">
-              <div class="big-card big-card--summary" id="big-card-exploit" role="button" tabindex="0" aria-label="Ouvrir le module Exploitation">
+              <div class="big-card big-card--summary" data-source="Voyage Administration" id="big-card-exploit" role="button" tabindex="0" aria-label="Ouvrir le module Exploitation">
                 <div class="big-card__header">
                   <div class="big-card__icon info"><i class="bi bi-truck"></i></div>
                   <div class="big-card__title">Exploitation</div>
@@ -162,81 +162,81 @@
           <!-- CA + Voyages charts -->
           <div class="row g-3">
             <div class="col-lg-6">
-              <div class="panel">
+              <div class="panel" data-source="Commande">
                 <div class="panel__header">
                   <div>
                     <div class="panel__title">Évolution du Montant Commandes</div>
                     <div class="panel__subtitle" id="subtitle-ca-evolution">Aujourd'hui · millions FCFA</div>
                   </div>
                 </div>
-                <div class="panel__body"><div class="chart-box"><canvas id="chart-ca-evolution"></canvas></div></div>
+                <div class="panel__body"><div class="chart-box" data-skel="bars"><canvas id="chart-ca-evolution"></canvas></div></div>
               </div>
             </div>
             <div class="col-lg-6">
-              <div class="panel">
+              <div class="panel" data-source="Voyage">
                 <div class="panel__header">
                   <div>
                     <div class="panel__title">Nombre de voyages</div>
                     <div class="panel__subtitle" id="subtitle-voyages">Aujourd'hui</div>
                   </div>
                 </div>
-                <div class="panel__body"><div class="chart-box"><canvas id="chart-voyages"></canvas></div></div>
+                <div class="panel__body"><div class="chart-box" data-skel="line"><canvas id="chart-voyages"></canvas></div></div>
               </div>
             </div>
           </div>
 
           <!-- Workflow -->
-          <div class="panel">
+          <div class="panel" data-source="Commande Voyage">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Workflow des dossiers</div>
                 <div class="panel__subtitle">Répartition par statut</div>
               </div>
             </div>
-            <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-workflow"></canvas></div></div>
+            <div class="panel__body"><div class="chart-box chart-box--sm" data-skel="donut"><canvas id="chart-workflow"></canvas></div></div>
           </div>
 
           <!-- Horaire + Statut voyages -->
           <div class="row g-3">
             <div class="col-lg-7">
-              <div class="panel">
+              <div class="panel" data-source="Commande Voyage Facturation Caisse">
                 <div class="panel__header">
                   <div>
                     <div class="panel__title">Distribution horaire des activités</div>
                     <div class="panel__subtitle">00h – 23h</div>
                   </div>
                 </div>
-                <div class="panel__body"><div class="chart-box"><canvas id="chart-hourly"></canvas></div></div>
+                <div class="panel__body"><div class="chart-box" data-skel="bars"><canvas id="chart-hourly"></canvas></div></div>
               </div>
             </div>
             <div class="col-lg-5">
-              <div class="panel">
+              <div class="panel" data-source="Voyage">
                 <div class="panel__header">
                   <div>
                     <div class="panel__title">Statut des voyages</div>
                     <div class="panel__subtitle">Période sélectionnée</div>
                   </div>
                 </div>
-                <div class="panel__body"><div class="chart-box"><canvas id="chart-voyage-status"></canvas></div></div>
+                <div class="panel__body"><div class="chart-box" data-skel="bars-few"><canvas id="chart-voyage-status"></canvas></div></div>
               </div>
             </div>
           </div>
 
           <!-- Flux -->
-          <div class="panel">
+          <div class="panel" data-source="Caisse Facturation">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Répartition des flux</div>
                 <div class="panel__subtitle">Encaissements · Décaissements · Facturation (M FCFA)</div>
               </div>
             </div>
-            <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-flux"></canvas></div></div>
+            <div class="panel__body"><div class="chart-box chart-box--sm" data-skel="bars-few"><canvas id="chart-flux"></canvas></div></div>
           </div>
 
           <!-- Activité récente (le bloc QHSE est devenu l'onglet « Alertes et Incidents ») -->
           <div class="row g-3">
             <div class="col-12">
-              <div class="panel">
+              <div class="panel" data-source="Commande Voyage Caisse Facturation Guérite">
                 <div class="panel__header">
                   <div>
                     <div class="panel__title">Activité récente</div>
@@ -248,7 +248,7 @@
             </div>
           </div>
           <!-- Derniers voyages -->
-          <div class="panel">
+          <div class="panel" data-source="Voyage">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Derniers voyages</div>
@@ -300,7 +300,7 @@
           </div>
 
           <div class="stats-columns">
-          <div class="panel panel--clickable" data-stat-block="top_clients">
+          <div class="panel panel--clickable" data-source="Commande" data-stat-block="top_clients">
             <div class="panel__header"><div class="panel__title">Top Clients</div><div class="panel__actions"><button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="top_clients" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i> Agrandir</button></div></div>
             <div class="panel__body">
               <div class="data-table-wrap">
@@ -309,11 +309,11 @@
                   <tbody id="tbody-stat-clients"></tbody>
                 </table>
               </div>
-              <div class="chart-box chart-box--sm"><canvas id="chart-stat-clients"></canvas></div>
+              <div class="chart-box chart-box--sm" data-skel="bars-few"><canvas id="chart-stat-clients"></canvas></div>
             </div>
           </div>
 
-          <div class="panel panel--clickable" data-stat-block="top_chauffeurs">
+          <div class="panel panel--clickable" data-source="Voyage Administration" data-stat-block="top_chauffeurs">
             <div class="panel__header"><div class="panel__title">Top Chauffeurs</div><div class="panel__actions"><button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="top_chauffeurs" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i> Agrandir</button></div></div>
             <div class="panel__body">
               <div class="data-table-wrap">
@@ -322,11 +322,11 @@
                   <tbody id="tbody-stat-chauffeurs"></tbody>
                 </table>
               </div>
-              <div class="chart-box chart-box--sm"><canvas id="chart-stat-chauffeurs"></canvas></div>
+              <div class="chart-box chart-box--sm" data-skel="bars-few"><canvas id="chart-stat-chauffeurs"></canvas></div>
             </div>
           </div>
 
-          <div class="panel panel--clickable" data-stat-block="top_vehicules">
+          <div class="panel panel--clickable" data-source="Voyage" data-stat-block="top_vehicules">
             <div class="panel__header"><div class="panel__title">Top Véhicules</div><div class="panel__actions"><button type="button" class="btn-refresh btn-stat-enlarge" data-stat-block="top_vehicules" title="Ouvrir en grand"><i class="bi bi-arrows-fullscreen"></i> Agrandir</button></div></div>
             <div class="panel__body">
               <div class="data-table-wrap">
@@ -335,12 +335,12 @@
                   <tbody id="tbody-stat-vehicules"></tbody>
                 </table>
               </div>
-              <div class="chart-box chart-box--sm"><canvas id="chart-stat-vehicules"></canvas></div>
+              <div class="chart-box chart-box--sm" data-skel="bars-few"><canvas id="chart-stat-vehicules"></canvas></div>
             </div>
           </div>
 
           <!-- ═══ 1. Performance des logisticiens ═══ -->
-          <div class="panel panel--clickable" data-stat-block="logisticiens">
+          <div class="panel panel--clickable" data-source="Voyage" data-stat-block="logisticiens">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Performance des logisticiens</div>
@@ -370,12 +370,12 @@
                 </table>
               </div>
               <div class="stat-pagination" id="pagination-stat-logisticiens"></div>
-              <div class="chart-box--auto" id="chartwrap-stat-logisticiens"><canvas id="chart-stat-logisticiens"></canvas></div>
+              <div class="chart-box--auto" data-skel="hbars" id="chartwrap-stat-logisticiens"><canvas id="chart-stat-logisticiens"></canvas></div>
             </div>
           </div>
 
           <!-- ═══ 2. Top chauffeurs ═══ -->
-          <div class="panel panel--clickable" data-stat-block="rentables">
+          <div class="panel panel--clickable" data-source="Voyage Administration" data-stat-block="rentables">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Top chauffeurs</div>
@@ -406,12 +406,12 @@
                 </table>
               </div>
               <div class="stat-pagination" id="pagination-stat-rentables"></div>
-              <div class="chart-box--auto" id="chartwrap-stat-rentables"><canvas id="chart-stat-rentables"></canvas></div>
+              <div class="chart-box--auto" data-skel="hbars" id="chartwrap-stat-rentables"><canvas id="chart-stat-rentables"></canvas></div>
             </div>
           </div>
 
           <!-- ═══ 3. Performance des commerciaux ═══ -->
-          <div class="panel panel--clickable" data-stat-block="commerciaux">
+          <div class="panel panel--clickable" data-source="Commande" data-stat-block="commerciaux">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Performance des commerciaux</div>
@@ -442,12 +442,12 @@
                 </table>
               </div>
               <div class="stat-pagination" id="pagination-stat-commerciaux"></div>
-              <div class="chart-box--auto" id="chartwrap-stat-commerciaux"><canvas id="chart-stat-commerciaux"></canvas></div>
+              <div class="chart-box--auto" data-skel="hbars" id="chartwrap-stat-commerciaux"><canvas id="chart-stat-commerciaux"></canvas></div>
             </div>
           </div>
 
           <!-- ═══ 5. Performance des gestionnaires ═══ -->
-          <div class="panel panel--clickable" data-stat-block="gestionnaires">
+          <div class="panel panel--clickable" data-source="Commande" data-stat-block="gestionnaires">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Performance des gestionnaires</div>
@@ -477,12 +477,12 @@
                 </table>
               </div>
               <div class="stat-pagination" id="pagination-stat-gestionnaires"></div>
-              <div class="chart-box--auto" id="chartwrap-stat-gestionnaires"><canvas id="chart-stat-gestionnaires"></canvas></div>
+              <div class="chart-box--auto" data-skel="hbars" id="chartwrap-stat-gestionnaires"><canvas id="chart-stat-gestionnaires"></canvas></div>
             </div>
           </div>
 
           <!-- ═══ 6. Taux d'utilisation et rotation des chauffeurs ═══ -->
-          <div class="panel panel--clickable" data-stat-block="util_chauffeurs">
+          <div class="panel panel--clickable" data-source="Voyage Administration" data-stat-block="util_chauffeurs">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Taux d'utilisation et rotation des chauffeurs</div>
@@ -514,7 +514,7 @@
                 </table>
               </div>
               <div class="stat-pagination" id="pagination-stat-util-chauffeurs"></div>
-              <div class="chart-box--auto" id="chartwrap-stat-util-chauffeurs"><canvas id="chart-stat-util-chauffeurs"></canvas></div>
+              <div class="chart-box--auto" data-skel="hbars" id="chartwrap-stat-util-chauffeurs"><canvas id="chart-stat-util-chauffeurs"></canvas></div>
               <div class="stat-subgrid">
                 <div class="stat-subblock">
                   <div class="stat-subblock__title">10 chauffeurs les plus utilisés</div>
@@ -533,7 +533,7 @@
           </div>
 
           <!-- ═══ 7. Taux d'utilisation et rotation des véhicules ═══ -->
-          <div class="panel panel--clickable" data-stat-block="util_vehicules">
+          <div class="panel panel--clickable" data-source="Voyage Administration" data-stat-block="util_vehicules">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Taux d'utilisation et rotation des véhicules</div>
@@ -566,7 +566,7 @@
                 </table>
               </div>
               <div class="stat-pagination" id="pagination-stat-util-vehicules"></div>
-              <div class="chart-box--auto" id="chartwrap-stat-util-vehicules"><canvas id="chart-stat-util-vehicules"></canvas></div>
+              <div class="chart-box--auto" data-skel="hbars" id="chartwrap-stat-util-vehicules"><canvas id="chart-stat-util-vehicules"></canvas></div>
               <div class="stat-subgrid">
                 <div class="stat-subblock">
                   <div class="stat-subblock__title">10 véhicules les plus utilisés</div>
@@ -603,7 +603,7 @@
             </div>
           </div>
 
-          <div class="panel">
+          <div class="panel" data-source="Commande Voyage Caisse Carburation Guérite Facturation Administration">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Explorateur de données</div>
@@ -664,10 +664,10 @@
             </div>
           </div>
 
-          <div class="kpi-grid kpi-grid--3" id="kpi-exploitation"></div>
+          <div class="kpi-grid kpi-grid--3" id="kpi-exploitation" data-skel-count="3" data-skel-variant="exploit" data-source="Voyage Administration"></div>
 
           <!-- Véhicules en mission -->
-          <div class="panel">
+          <div class="panel" data-source="Voyage Administration">
             <div class="panel__header">
               <div class="panel__title">Véhicules en mission</div>
               <div class="panel__actions">
@@ -705,7 +705,7 @@
           </div>
 
           <!-- Chauffeurs en mission -->
-          <div class="panel">
+          <div class="panel" data-source="Voyage Administration">
             <div class="panel__header">
               <div class="panel__title">Chauffeurs en mission</div>
               <div class="panel__actions">
@@ -742,7 +742,7 @@
           </div>
 
           <!-- Assistants en mission -->
-          <div class="panel">
+          <div class="panel" data-source="Voyage Administration">
             <div class="panel__header">
               <div class="panel__title">Assistants en mission</div>
               <div class="panel__actions">
@@ -790,7 +790,7 @@
             </div>
           </div>
 
-          <div class="kpi-grid kpi-grid--3" id="kpi-alertes">
+          <div class="kpi-grid kpi-grid--3" id="kpi-alertes" data-source="Voyage Facturation Commande Caisse Guérite Administration">
             <div class="kpi-card">
               <div class="kpi-card__icon danger"><i class="bi bi-exclamation-octagon-fill"></i></div>
               <div class="kpi-card__body"><div class="kpi-card__value" id="alertes-kpi-danger">0</div><div class="kpi-card__label">Critiques</div></div>
@@ -805,7 +805,7 @@
             </div>
           </div>
 
-          <div class="panel">
+          <div class="panel" data-source="Voyage Facturation Commande Caisse Guérite Administration">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Alertes en cours</div>
@@ -864,12 +864,12 @@
               </div>
             </div>
           </div>
-          <div class="kpi-grid" id="kpi-facturation"></div>
-          <div class="panel">
+          <div class="kpi-grid" id="kpi-facturation" data-skel-count="4" data-skel-variant="detail" data-source="Facturation"></div>
+          <div class="panel" data-source="Facturation">
             <div class="panel__header"><div><div class="panel__title">Montant facturé - Évolution</div><div class="panel__subtitle">Histogramme, une barre par jour (piloté par le filtre de dates)</div></div></div>
-            <div class="panel__body"><div class="chart-box"><canvas id="chart-facturation"></canvas></div></div>
+            <div class="panel__body"><div class="chart-box" data-skel="bars"><canvas id="chart-facturation"></canvas></div></div>
           </div>
-          <div class="panel">
+          <div class="panel" data-source="Facturation">
             <div class="panel__header">
               <div class="panel__title">Liste des factures</div>
               <div class="panel__actions">
@@ -893,7 +893,7 @@
               <div class="stat-pagination" id="pagination-facturation"></div>
             </div>
           </div>
-          <div class="panel">
+          <div class="panel" data-source="Voyage Facturation">
             <div class="panel__header">
               <div class="panel__title">Voyages à facturer</div>
               <div class="panel__actions">
@@ -930,12 +930,12 @@
               </div>
             </div>
           </div>
-          <div class="kpi-grid" id="kpi-guerite"></div>
-          <div class="panel">
+          <div class="kpi-grid" id="kpi-guerite" data-skel-count="3" data-source="Guérite"></div>
+          <div class="panel" data-source="Guérite">
             <div class="panel__header"><div><div class="panel__title">Mouvements par jour</div><div class="panel__subtitle">Période sélectionnée</div></div></div>
-            <div class="panel__body"><div class="chart-box"><canvas id="chart-guerite"></canvas></div></div>
+            <div class="panel__body"><div class="chart-box" data-skel="bars"><canvas id="chart-guerite"></canvas></div></div>
           </div>
-          <div class="panel">
+          <div class="panel" data-source="Guérite">
             <div class="panel__header">
               <div class="panel__title">Registre des mouvements</div>
               <div class="panel__actions">
@@ -972,12 +972,12 @@
               </div>
             </div>
           </div>
-          <div class="kpi-grid" id="kpi-caisse"></div>
-          <div class="panel">
+          <div class="kpi-grid" id="kpi-caisse" data-skel-count="4" data-skel-variant="hint" data-source="Caisse"></div>
+          <div class="panel" data-source="Caisse">
             <div class="panel__header"><div><div class="panel__title">Encaissements vs décaissements</div><div class="panel__subtitle">Millions FCFA</div></div></div>
-            <div class="panel__body"><div class="chart-box"><canvas id="chart-caisse"></canvas></div></div>
+            <div class="panel__body"><div class="chart-box" data-skel="bars"><canvas id="chart-caisse"></canvas></div></div>
           </div>
-          <div class="panel">
+          <div class="panel" data-source="Caisse">
             <div class="panel__header">
               <div class="panel__title">Opérations de caisse</div>
               <div class="panel__actions">
@@ -1014,13 +1014,13 @@
               </div>
             </div>
           </div>
-          <div class="kpi-grid" id="kpi-voyage"></div>
-          <div class="kpi-grid" id="kpi-voyage-charges"></div>
-          <div class="panel">
+          <div class="kpi-grid" id="kpi-voyage" data-skel-count="4" data-source="Voyage"></div>
+          <div class="kpi-grid" id="kpi-voyage-charges" data-skel-count="3" data-source="Voyage"></div>
+          <div class="panel" data-source="Voyage">
             <div class="panel__header"><div><div class="panel__title">Répartition par statut</div></div></div>
-            <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-voyage-app"></canvas></div></div>
+            <div class="panel__body"><div class="chart-box chart-box--sm" data-skel="donut"><canvas id="chart-voyage-app"></canvas></div></div>
           </div>
-          <div class="panel">
+          <div class="panel" data-source="Voyage">
             <div class="panel__header">
               <div class="panel__title">Liste des voyages</div>
               <div class="panel__actions">
@@ -1053,12 +1053,12 @@
               </div>
             </div>
           </div>
-          <div class="kpi-grid" id="kpi-commande"></div>
-          <div class="panel">
+          <div class="kpi-grid" id="kpi-commande" data-skel-count="4" data-skel-variant="detail" data-source="Commande"></div>
+          <div class="panel" data-source="Commande">
             <div class="panel__header"><div><div class="panel__title">Montant par jour</div></div></div>
-            <div class="panel__body"><div class="chart-box"><canvas id="chart-commande"></canvas></div></div>
+            <div class="panel__body"><div class="chart-box" data-skel="line"><canvas id="chart-commande"></canvas></div></div>
           </div>
-          <div class="panel">
+          <div class="panel" data-source="Commande">
             <div class="panel__header">
               <div class="panel__title">Liste des commandes</div>
               <div class="panel__actions">
@@ -1095,30 +1095,30 @@
               </div>
             </div>
           </div>
-          <div class="kpi-grid" id="kpi-admin"></div>
+          <div class="kpi-grid" id="kpi-admin" data-skel-count="4" data-source="Administration"></div>
 
           <div class="row g-3">
             <div class="col-lg-4">
-              <div class="panel">
+              <div class="panel" data-source="Administration">
                 <div class="panel__header"><div class="panel__title">Répartition par fonction</div></div>
-                <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-admin-fonctions"></canvas></div></div>
+                <div class="panel__body"><div class="chart-box chart-box--sm" data-skel="donut"><canvas id="chart-admin-fonctions"></canvas></div></div>
               </div>
             </div>
             <div class="col-lg-4">
-              <div class="panel">
+              <div class="panel" data-source="Administration">
                 <div class="panel__header"><div class="panel__title">Pyramide des âges</div></div>
-                <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-admin-ages"></canvas></div></div>
+                <div class="panel__body"><div class="chart-box chart-box--sm" data-skel="bars-few"><canvas id="chart-admin-ages"></canvas></div></div>
               </div>
             </div>
             <div class="col-lg-4">
-              <div class="panel">
+              <div class="panel" data-source="Administration">
                 <div class="panel__header"><div class="panel__title">Ancienneté</div></div>
-                <div class="panel__body"><div class="chart-box chart-box--sm"><canvas id="chart-admin-anciennete"></canvas></div></div>
+                <div class="panel__body"><div class="chart-box chart-box--sm" data-skel="bars-few"><canvas id="chart-admin-anciennete"></canvas></div></div>
               </div>
             </div>
           </div>
 
-          <div class="panel">
+          <div class="panel" data-source="Administration">
             <div class="panel__header">
               <div class="panel__title">Employés</div>
               <div class="panel__actions">
@@ -1143,7 +1143,7 @@
             </div>
           </div>
 
-          <div class="panel">
+          <div class="panel" data-source="Administration">
             <div class="panel__header">
               <div>
                 <div class="panel__title">Parc de véhicules</div>
@@ -1188,11 +1188,11 @@
             <input type="number" id="carbu-prix-litre" min="0" step="1" placeholder="Ex : 750" />
             <span class="carbu-prix-hint">Utilisé pour calculer le KPI « Coût estimé » (Volume total × Prix du litre)</span>
           </div>
-          <div class="kpi-grid" id="kpi-carburation"></div>
+          <div class="kpi-grid" id="kpi-carburation" data-skel-count="3" data-source="Carburation"></div>
 
-          <div class="panel">
+          <div class="panel" data-source="Carburation">
             <div class="panel__header"><div><div class="panel__title">Stock cuves</div><div class="panel__subtitle">Dernier relevé enregistré </div></div></div>
-            <div class="panel__body"><div class="kpi-grid kpi-grid--3" id="kpi-carburation-cuves"></div></div>
+            <div class="panel__body"><div class="kpi-grid kpi-grid--3" id="kpi-carburation-cuves" data-skel-count="3" data-skel-variant="hint"></div></div>
           </div>
 
 
@@ -1214,7 +1214,7 @@
             </div>
           </div> -->
 
-          <div class="panel">
+          <div class="panel" data-source="Carburation">
             <div class="panel__header">
               <div class="panel__title">CARBURATION</div>
               <div class="panel__actions">
@@ -1240,7 +1240,7 @@
           </div>
 
           <!-- ════ RAPPORT DE CARBURATION ════ -->
-          <div class="panel" id="panel-rapport-carburation">
+          <div class="panel" data-source="Carburation" id="panel-rapport-carburation">
             <div class="panel__header">
               <div>
                 <div class="panel__title">RAPPORT DE CARBURATION</div>
@@ -1269,7 +1269,7 @@
           </div>
 
           <!-- ════ RAVITAILLEMENTS ════ -->
-          <div class="panel" id="panel-ravitaillements">
+          <div class="panel" data-source="Carburation" id="panel-ravitaillements">
             <div class="panel__header">
               <div>
                 <div class="panel__title">RAVITAILLEMENTS</div>

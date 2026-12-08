@@ -162,12 +162,17 @@ test("skeleton au 1er chargement, puis badge « Mis à jour à »", async ({ pag
   await login(page);
   await page.waitForURL("**/");
 
-  // Skeleton : classe posée dès le rendu serveur, état annoncé, voile visible sur un panneau
+  // Skeleton : classe posée dès le rendu serveur, état annoncé
   await expect(page.locator("body")).toHaveClass(/is-loading--initial/);
   await expect(page.locator(".main-zone")).toHaveAttribute("aria-busy", "true");
-  const veil = await page.locator("#tab-dashboard .panel__body").first()
-    .evaluate((el) => getComputedStyle(el, "::after").content);
-  expect(veil).toBe('""');
+  // Formes adaptées au contenu, titres et en-têtes restés visibles
+  const chart = page.locator('#tab-dashboard [data-skel="bars"]').first();
+  expect(await chart.evaluate((el) => getComputedStyle(el, "::after").content)).toBe('""');
+  expect(await chart.locator("canvas").evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
+  await expect(page.locator("#app-summary-grid > .skel-card")).toHaveCount(6);
+  await expect(page.locator("#app-summary-grid > .skel-card").first()).toContainText("Commandes");
+  await expect(page.locator("#tbody-voyages > tr.skel-row")).toHaveCount(10);
+  await expect(page.locator("#tab-dashboard .panel__title").first()).toBeVisible();
   await expect(page.locator(".sidebar__status-text")).toContainText(/Chargement/);
   await expect(page.locator(".sidebar__status")).toHaveClass(/sidebar__status--loading/);
 
@@ -177,9 +182,9 @@ test("skeleton au 1er chargement, puis badge « Mis à jour à »", async ({ pag
   await expect(page.locator(".sidebar__status-text")).toContainText(/Mis à jour à \d{2}:\d{2}/);
   expect(await page.locator("body").textContent()).not.toContain("Système opérationnel");
   expect(await page.locator("#update-badge, .live-badge").count()).toBe(0);
-  const after = await page.locator("#tab-dashboard .panel__body").first()
-    .evaluate((el) => getComputedStyle(el, "::after").content);
-  expect(after).not.toBe('""');
+  expect(await page.locator("[data-skel-node]").count()).toBe(0);
+  expect(await chart.evaluate((el) => getComputedStyle(el, "::after").content)).not.toBe('""');
+  await expect(page.locator("#app-summary-grid > .app-summary-card[data-tab]")).toHaveCount(6);
 });
 
 test("« Actualiser » : données grisées (pas de skeleton) pendant le rechargement", async ({ page, request }) => {
@@ -228,11 +233,31 @@ test("échec partiel : bandeau, statut « Données partielles », puis Réessaye
   await expect(page.locator("#partial-banner")).toContainText("Caisse");
   await expect(statusText(page)).toContainText("Données partielles");
   await expect(page.locator(".sidebar__status")).toHaveClass(/sidebar__status--warning/);
+  // Blocs de la page Caisse : « Données indisponibles » ; carte Caisse : « — » ;
+  // blocs du tableau de bord à sources multiples (flux…) : aucune note.
+  await expect(page.locator('#app-summary-grid [data-tab="caisse"] .app-summary-card__metric-value').first()).toHaveText("—");
+  await expect(page.locator("#tab-dashboard .block-state")).toHaveCount(0);
+  await expect(page.locator("#kpi-caisse")).toHaveClass(/is-unavailable/);
+  await expect(page.locator("#tab-caisse .block-state")).toHaveCount(3); // KPI, graphique, tableau
+  await expect(page.locator("#tab-caisse .block-state").first()).toContainText("Données indisponibles");
 
   await request.get(`${MOCK}/config?fail=`); // le service revient
   await page.click('#partial-banner [data-action="refresh"]');
   await expect(page.locator("#partial-banner")).toBeHidden({ timeout: 15_000 });
   await expect(statusText(page)).toContainText(/Mis à jour à/);
+  await expect(page.locator(".block-state")).toHaveCount(0);
+  await expect(page.locator("#kpi-caisse")).not.toHaveClass(/is-unavailable/);
+});
+
+test("échec Facturation (vue supprimée) : signalé seulement sur sa page", async ({ page, request }) => {
+  await request.get(`${MOCK}/config?fail=jtrucks_factures_periode`);
+  await openApp(page);
+  await expect(page.locator("#partial-banner")).toBeHidden();
+  await expect(statusText(page)).toContainText(/Mis à jour à/);
+  await expect(page.locator('#app-summary-grid [data-tab="facturation"] .app-summary-card__metric-value').first()).toHaveText("—");
+  await expect(page.locator("#tab-dashboard .block-state")).toHaveCount(0);
+  await expect(page.locator("#tab-facturation .block-state")).toHaveCount(3); // KPI, graphique, tableau
+  await request.get(`${MOCK}/config?fail=`);
 });
 
 test("échec total : statut « Échec », notification avec Réessayer", async ({ page, request }) => {

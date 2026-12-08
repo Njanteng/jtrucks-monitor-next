@@ -30,6 +30,55 @@ function renderDashboardFromStore() {
 }
 
 /**
+ * Structure fixe des 6 cartes applicatives (onglet, icône, titre, libellés
+ * des indicateurs), partagée par le rendu (renderAppSummaryCards) et par le
+ * skeleton du 1er chargement (appSummarySkeletonHtml) : seules les valeurs
+ * changent. L'ordre des libellés est celui des valeurs calculées au rendu.
+ */
+const APP_SUMMARY_CARDS = [
+  { tab: "commande", source: "Commande", icon: "bi-bag-check", variant: "commande", title: "Commandes", labels: ["Montant commandes", "Commandes totales", "Commandes validées"] },
+  { tab: "voyage", source: "Voyage", icon: "bi-signpost-2", variant: "voyage", title: "Voyages", labels: ["Montant Voyages", "Voyages", "Chauffeurs / Véhicules mobilisés"] },
+  { tab: "caisse", source: "Caisse", icon: "bi-safe", variant: "caisse", title: "Caisse", labels: ["Encaissements", "Décaissements", "Opérations"] },
+  { tab: "carburation", source: "Carburation", icon: "bi-fuel-pump", variant: "carburation", title: "Carburation", labels: ["Volume Consommé", "Nombre de voyages carburés"] },
+  { tab: "guerite", source: "Guérite", icon: "bi-door-open", variant: "guerite", title: "Guérite", labels: ["Sorties", "Entrées"] },
+  { tab: "facturation", source: "Facturation", icon: "bi-receipt", variant: "facturation", title: "Facturation", labels: ["Factures établies", "Factures émises", "Factures payées"] }
+];
+
+/** Carte applicative ; sans `values`, carte « fantôme » du skeleton (valeurs en barres, non cliquable). */
+function appSummaryCardHtml(card, values) {
+  const skeleton = !values;
+  const skelWidths = ["6.5rem", "3.5rem", "5rem"];
+  const attrs = skeleton
+    ? 'data-skel-node aria-hidden="true"'
+    : `data-tab="${card.tab}" role="button" tabindex="0" aria-label="Ouvrir la section ${card.title}"`;
+  return `
+    <div class="app-summary-card ${skeleton ? "skel-card" : "fade-in-up"}" ${attrs}>
+      <div class="app-summary-card__header">
+        <div class="app-summary-card__icon ${card.variant}"><i class="bi ${card.icon}"></i></div>
+        <div class="app-summary-card__title">${card.title}</div>
+        <i class="bi bi-chevron-right app-summary-card__chevron"></i>
+      </div>
+      <div class="app-summary-card__metrics">
+        ${card.labels
+          .map(
+            (label, i) => `
+        <div class="app-summary-card__metric">
+          <span class="app-summary-card__metric-label">${label}</span>
+          <span class="app-summary-card__metric-value font-mono">${
+            skeleton ? `<span class="skel skel-text" style="width:${skelWidths[i % skelWidths.length]}"></span>` : values[i]
+          }</span>
+        </div>`
+          )
+          .join("")}
+      </div>
+    </div>`;
+}
+
+function appSummarySkeletonHtml() {
+  return APP_SUMMARY_CARDS.map((card) => appSummaryCardHtml(card, null)).join("");
+}
+
+/**
  * Refonte KPI — 6 cartes applicatives cliquables (Commandes, Caisse,
  * Voyages, Carburation, Facturation, Guérite). Chacune ouvre sa section via
  * switchTab (même fonction que le clic Sidebar). Aucune valeur n'est
@@ -75,96 +124,40 @@ function renderAppSummaryCards() {
 
   const gue = computeGueriteStats();
 
-  const cards = [
-    {
-      tab: "commande",
-      icon: "bi-bag-check",
-      variant: "commande",
-      title: "Commandes",
-      metrics: [
-        ["Montant commandes", formatMoney(fin.caPrevisionnel) ?? "—"],
-        ["Commandes totales", formatNumber(allCmd.length) ?? "—"],
-        ["Commandes validées", `${formatMoney(validSum) ?? "—"} / ${formatNumber(validCount) ?? "—"}`]
-      ]
-    },
-    {
-      tab: "voyage",
-      icon: "bi-signpost-2",
-      variant: "voyage",
-      title: "Voyages",
-      metrics: [
-        ["Montant Voyages", formatMoney(montantVoyages) ?? "—"],
-        ["Voyages", formatNumber(voy.length) ?? "—"],
-        ["Chauffeurs / Véhicules mobilisés", `${formatNumber(chauffMobilises)} / ${formatNumber(vehMobilises)}`]
-      ]
-    },
-    {
-      tab: "caisse",
-      icon: "bi-safe",
-      variant: "caisse",
-      title: "Caisse",
-      metrics: [
-        ["Encaissements", formatMoney(encaissements) ?? "—"],
-        ["Décaissements", formatMoney(decaissements) ?? "—"],
-        ["Opérations", formatNumber(countCaisseOperationsExecutees(caisse)) ?? "—"]
-      ]
-    },
-    {
-      tab: "carburation",
-      icon: "bi-fuel-pump",
-      variant: "carburation",
-      title: "Carburation",
-      metrics: [
-        ["Volume Consommé", formatLitres(carbu.total) ?? "—"],
-        ["Nombre de voyages carburés", formatNumber(carbu.voyagesCarbures) ?? "—"]
-      ]
-    },
-    {
-      tab: "guerite",
-      icon: "bi-door-open",
-      variant: "guerite",
-      title: "Guérite",
-      metrics: [
-        ["Sorties", gue.sorties === null ? "—" : formatNumber(gue.sorties)],
-        ["Entrées", gue.entrees === null ? "—" : formatNumber(gue.entrees)]
-      ]
-    },
-    {
-      tab: "facturation",
-      icon: "bi-receipt",
-      variant: "facturation",
-      title: "Facturation",
-      metrics: [
-        ["Factures établies", formatMoney(montantTtcFacture) ?? "—"],
-        ["Factures émises", formatNumber(facturesEmises) ?? "—"],
-        ["Factures payées", formatNumber(facturesPayees) ?? "—"]
-      ]
-    }
-  ];
+  // Valeurs dans l'ordre des libellés de APP_SUMMARY_CARDS.
+  const values = {
+    commande: [
+      formatMoney(fin.caPrevisionnel) ?? "—",
+      formatNumber(allCmd.length) ?? "—",
+      `${formatMoney(validSum) ?? "—"} / ${formatNumber(validCount) ?? "—"}`
+    ],
+    voyage: [
+      formatMoney(montantVoyages) ?? "—",
+      formatNumber(voy.length) ?? "—",
+      `${formatNumber(chauffMobilises)} / ${formatNumber(vehMobilises)}`
+    ],
+    caisse: [
+      formatMoney(encaissements) ?? "—",
+      formatMoney(decaissements) ?? "—",
+      formatNumber(countCaisseOperationsExecutees(caisse)) ?? "—"
+    ],
+    carburation: [formatLitres(carbu.total) ?? "—", formatNumber(carbu.voyagesCarbures) ?? "—"],
+    guerite: [
+      gue.sorties === null ? "—" : formatNumber(gue.sorties),
+      gue.entrees === null ? "—" : formatNumber(gue.entrees)
+    ],
+    facturation: [
+      formatMoney(montantTtcFacture) ?? "—",
+      formatNumber(facturesEmises) ?? "—",
+      formatNumber(facturesPayees) ?? "—"
+    ]
+  };
 
-  el.innerHTML = cards
-    .map(
-      (c) => `
-    <div class="app-summary-card fade-in-up" data-tab="${c.tab}" role="button" tabindex="0" aria-label="Ouvrir la section ${c.title}">
-      <div class="app-summary-card__header">
-        <div class="app-summary-card__icon ${c.variant}"><i class="bi ${c.icon}"></i></div>
-        <div class="app-summary-card__title">${c.title}</div>
-        <i class="bi bi-chevron-right app-summary-card__chevron"></i>
-      </div>
-      <div class="app-summary-card__metrics">
-        ${c.metrics
-          .map(
-            ([label, value]) => `
-        <div class="app-summary-card__metric">
-          <span class="app-summary-card__metric-label">${label}</span>
-          <span class="app-summary-card__metric-value font-mono">${value}</span>
-        </div>`
-          )
-          .join("")}
-      </div>
-    </div>`
-    )
-    .join("");
+  // Module en échec au dernier chargement : « — » plutôt que des zéros trompeurs.
+  const failed = Store.error ? [] : Store.failedViews || [];
+  el.innerHTML = APP_SUMMARY_CARDS.map((card) =>
+    appSummaryCardHtml(card, failed.includes(card.source) ? card.labels.map(() => "—") : values[card.tab])
+  ).join("");
 }
 
 /**

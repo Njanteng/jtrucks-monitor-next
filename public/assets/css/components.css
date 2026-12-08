@@ -2178,33 +2178,163 @@ html.dark-mode ::-webkit-scrollbar-thumb:hover {
 
 /* ═══════════════════════════════════════
    CHARGEMENT — skeleton (1er chargement), grisé (rechargements),
-   barre de progression et badge « Mis à jour à HH:MM »
-   États posés sur <body> par loading.js : .is-loading, --initial, --refresh
-═══════════════════════════════════════ */
-:root { --skel-base: #E6EBF1; --skel-shine: #F5F7FA; }
-html.dark-mode { --skel-base: #1E293B; --skel-shine: #2C3B54; }
+   barre de progression, apparition des données, blocs indisponibles
+   États posés sur <body> par loading.js : .is-loading, --initial, --refresh, .is-revealing
 
-body.is-loading--initial :is(.big-card, .app-summary-grid, .kpi-grid, .panel__body, .data-table-wrap):not(:is(.big-card, .app-summary-grid, .kpi-grid, .panel__body, .data-table-wrap) *) {
-  position: relative;
-  overflow: hidden;
-  pointer-events: none;
+   Skeleton : seules les DONNÉES deviennent des formes grises ; titres,
+   icônes, libellés et en-têtes de tableau restent affichés.
+   - valeurs fixes du HTML (cartes Finance / Exploitation, KPI Alertes) : CSS ci-dessous ;
+   - graphiques : forme choisie par l'attribut data-skel du conteneur
+     (bars, bars-few, line, donut, hbars) ;
+   - cartes, lignes de tableau, fil d'activité, listes : nœuds « fantômes »
+     posés par Skeleton (loading.js), remplacés tels quels par le rendu.
+═══════════════════════════════════════ */
+:root {
+  --skel-base: #E6EBF1;
+  --skel-shine: #F7F9FC;
+  /* Formes des graphiques (masques SVG, générés une fois — 12 barres, 5 barres,
+     courbe, classement horizontal, légende d'anneau, mini-courbe). */
+  --skel-mask-bars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' preserveAspectRatio='none'%3E%3Crect x='2.5' y='62' width='5' height='38' rx='1'/%3E%3Crect x='12.5' y='38' width='5' height='62' rx='1'/%3E%3Crect x='22.5' y='53' width='5' height='47' rx='1'/%3E%3Crect x='32.5' y='20' width='5' height='80' rx='1'/%3E%3Crect x='42.5' y='45' width='5' height='55' rx='1'/%3E%3Crect x='52.5' y='30' width='5' height='70' rx='1'/%3E%3Crect x='62.5' y='66' width='5' height='34' rx='1'/%3E%3Crect x='72.5' y='12' width='5' height='88' rx='1'/%3E%3Crect x='82.5' y='40' width='5' height='60' rx='1'/%3E%3Crect x='92.5' y='55' width='5' height='45' rx='1'/%3E%3Crect x='102.5' y='26' width='5' height='74' rx='1'/%3E%3Crect x='112.5' y='48' width='5' height='52' rx='1'/%3E%3C/svg%3E");
+  --skel-mask-bars-few: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Crect x='4.5' y='30' width='11' height='70' rx='1'/%3E%3Crect x='24.5' y='55' width='11' height='45' rx='1'/%3E%3Crect x='44.5' y='12' width='11' height='88' rx='1'/%3E%3Crect x='64.5' y='42' width='11' height='58' rx='1'/%3E%3Crect x='84.5' y='68' width='11' height='32' rx='1'/%3E%3C/svg%3E");
+  --skel-mask-line: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 50' preserveAspectRatio='none'%3E%3Cpath d='M0 38 C8 34 14 22 24 24 S38 36 48 30 S62 12 72 16 S88 30 100 14 L100 50 L0 50 Z' fill-opacity='.2'/%3E%3Cpath d='M0 38 C8 34 14 22 24 24 S38 36 48 30 S62 12 72 16 S88 30 100 14' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  --skel-mask-hbars: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Crect x='0' y='6.33' width='12' height='4' rx='1'/%3E%3Crect x='16' y='3.83' width='80' height='9' rx='1.5'/%3E%3Crect x='0' y='23.00' width='12' height='4' rx='1'/%3E%3Crect x='16' y='20.50' width='66' height='9' rx='1.5'/%3E%3Crect x='0' y='39.67' width='12' height='4' rx='1'/%3E%3Crect x='16' y='37.17' width='55' height='9' rx='1.5'/%3E%3Crect x='0' y='56.33' width='12' height='4' rx='1'/%3E%3Crect x='16' y='53.83' width='44' height='9' rx='1.5'/%3E%3Crect x='0' y='73.00' width='12' height='4' rx='1'/%3E%3Crect x='16' y='70.50' width='34' height='9' rx='1.5'/%3E%3Crect x='0' y='89.67' width='12' height='4' rx='1'/%3E%3Crect x='16' y='87.17' width='25' height='9' rx='1.5'/%3E%3C/svg%3E");
+  --skel-mask-legend: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 96' preserveAspectRatio='xMinYMid meet'%3E%3Crect x='0' y='6' width='12' height='12' rx='3'/%3E%3Crect x='20' y='7' width='90' height='10' rx='5'/%3E%3Crect x='0' y='30' width='12' height='12' rx='3'/%3E%3Crect x='20' y='31' width='70' height='10' rx='5'/%3E%3Crect x='0' y='54' width='12' height='12' rx='3'/%3E%3Crect x='20' y='55' width='84' height='10' rx='5'/%3E%3Crect x='0' y='78' width='12' height='12' rx='3'/%3E%3Crect x='20' y='79' width='60' height='10' rx='5'/%3E%3C/svg%3E");
+  --skel-mask-spark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'%3E%3Cpath d='M0 30 C10 26 16 14 28 17 S44 30 56 22 S74 6 86 11 S96 16 100 12 L100 40 L0 40 Z' fill-opacity='.2'/%3E%3Cpath d='M0 30 C10 26 16 14 28 17 S44 30 56 22 S74 6 86 11 S96 16 100 12' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
 }
-body.is-loading--initial :is(.big-card, .app-summary-grid, .kpi-grid, .panel__body, .data-table-wrap):not(:is(.big-card, .app-summary-grid, .kpi-grid, .panel__body, .data-table-wrap) *)::after {
+/* Mode sombre : les cartes sont en #1E293B, le squelette doit ressortir dessus. */
+html.dark-mode { --skel-base: #2B3A52; --skel-shine: #3D4F6C; }
+
+/* Peinture commune. Fond fixé sur la fenêtre : un SEUL reflet balaie toute la
+   page, synchronisé entre tous les blocs (aucune transformation CSS ne doit
+   donc s'appliquer à leurs ancêtres pendant le chargement, voir plus bas). */
+.skel,
+body.is-loading--initial :is(.big-card__value, .trend, .exploit-row strong, #kpi-alertes .kpi-card__value, .alert-chip__n, .big-card__sparkline, [data-skel])::after,
+body.is-loading--initial [data-skel="donut"]::before,
+body.is-loading--initial .progress-slim {
+  background-color: var(--skel-base);
+  background-image: linear-gradient(100deg, transparent 15%, var(--skel-shine) 50%, transparent 85%);
+  background-size: 45vw 100vh;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  animation: skel-sweep 1.8s ease-in-out infinite;
+}
+@keyframes skel-sweep {
+  0% { background-position: -45vw 0; }
+  70%, 100% { background-position: 100vw 0; }
+}
+
+/* Barre de texte (nœuds fantômes) : hauteur relative à la police du parent,
+   donc lignes et cartes gardent exactement la hauteur du vrai contenu. */
+.skel-text {
+  display: inline-block;
+  min-width: 1.5rem;
+  max-width: 100%;
+  height: 0.72em;
+  border-radius: 6px;
+  vertical-align: middle;
+}
+.skel-card { pointer-events: none; }
+.skel-card:hover { transform: none; box-shadow: var(--shadow-xs); border-color: var(--border); }
+.skel-card .app-summary-card__chevron { visibility: hidden; }
+.timeline__dot.skel { box-shadow: none; }
+
+/* Pendant le 1er chargement : rien n'est cliquable dans les blocs de données,
+   et aucune transformation (sinon le reflet n'est plus synchronisé). */
+body.is-loading--initial :is(.panel__body, .kpi-grid, .app-summary-grid, .big-card, .panel--clickable) { pointer-events: none; }
+body.is-loading--initial :is(.tab-panel, .big-card, .panel--clickable) { transform: none !important; }
+body.is-loading--initial :is(.list-search, .alert-filters, .table-toolbar > select, .table-toolbar > label, .carbu-prix-row) { opacity: 0.6; }
+body.is-loading--initial :is(.search-result-count, .stat-pagination) { visibility: hidden; }
+
+/* Valeurs déjà présentes dans le HTML (« — », « 0 ») : remplacées par une barre. */
+body.is-loading--initial :is(.big-card__value, .trend, .exploit-row strong, #kpi-alertes .kpi-card__value, .alert-chip__n) {
+  position: relative;
+  color: transparent;
+}
+/* :where() : spécificité nulle, pour que les ajustements par élément ci-dessous l'emportent. */
+body.is-loading--initial :where(.big-card__value, .trend, .exploit-row strong, #kpi-alertes .kpi-card__value, .alert-chip__n)::after {
   content: "";
   position: absolute;
-  inset: 0;
-  z-index: 4;
-  border-radius: inherit;
-  background: linear-gradient(100deg, var(--skel-base) 30%, var(--skel-shine) 50%, var(--skel-base) 70%) 0 0 / 300% 100%;
-  animation: skeleton-shimmer 5s linear infinite;
+  top: calc(50% - 0.36em);
+  left: 0;
+  width: var(--skel-w, 60%);
+  height: 0.72em;
+  border-radius: 6px;
 }
-/* Grilles remplies par le JS : hauteur minimale pour que le skeleton soit visible. */
-body.is-loading--initial .app-summary-grid { min-height: 120px; }
-body.is-loading--initial .kpi-grid { min-height: 100px; }
+body.is-loading--initial .big-card__value { --skel-w: min(55%, 15rem); }
+body.is-loading--initial .trend { display: flex; min-height: 1.25rem; --skel-w: 10.5rem; }
+body.is-loading--initial .trend > * { visibility: hidden; }
+body.is-loading--initial .exploit-row strong { --skel-w: 3.2rem; }
+body.is-loading--initial .exploit-row strong::after { left: auto; right: 0; }
+body.is-loading--initial #kpi-alertes .kpi-card__value { --skel-w: 2.8rem; }
+body.is-loading--initial .alert-chip__n { --skel-w: 1.1rem; }
+body.is-loading--initial .progress-slim > span { opacity: 0; }
 
-@keyframes skeleton-shimmer {
-  from { background-position: 100% 0; }
-  to   { background-position: -100% 0; }
+/* Mini-courbe de la carte Finance */
+body.is-loading--initial .big-card__sparkline { position: relative; }
+body.is-loading--initial .big-card__sparkline > canvas { opacity: 0; }
+body.is-loading--initial .big-card__sparkline::after {
+  content: "";
+  position: absolute;
+  inset: 4px 0 0;
+  -webkit-mask: var(--skel-mask-spark) 0 0 / 100% 100% no-repeat;
+  mask: var(--skel-mask-spark) 0 0 / 100% 100% no-repeat;
+}
+
+/* Graphiques : canvas masqué (le rendu Chart.js se fait dessous, à la bonne
+   taille), forme dessinée par ::after, grille ou légende par ::before. */
+body.is-loading--initial [data-skel] > canvas { opacity: 0; }
+body.is-loading--initial [data-skel]::before,
+body.is-loading--initial [data-skel]::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+body.is-loading--initial :is([data-skel="bars"], [data-skel="bars-few"], [data-skel="line"])::before {
+  inset: 6px 0 22px;
+  background: linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 100% 25%;
+  border-bottom: 1px solid var(--border);
+}
+body.is-loading--initial :is([data-skel="bars"], [data-skel="bars-few"], [data-skel="line"], [data-skel="hbars"])::after {
+  inset: 6px 4px 23px;
+  -webkit-mask: var(--skel-mask-bars) 0 0 / 100% 100% no-repeat;
+  mask: var(--skel-mask-bars) 0 0 / 100% 100% no-repeat;
+}
+body.is-loading--initial [data-skel="bars-few"]::after { -webkit-mask-image: var(--skel-mask-bars-few); mask-image: var(--skel-mask-bars-few); }
+body.is-loading--initial [data-skel="line"]::after { -webkit-mask-image: var(--skel-mask-line); mask-image: var(--skel-mask-line); }
+body.is-loading--initial [data-skel="hbars"]::after { inset: 8px 4% 8px 0; -webkit-mask-image: var(--skel-mask-hbars); mask-image: var(--skel-mask-hbars); }
+/* Anneau + légende à droite (même disposition que Chart.js). */
+body.is-loading--initial [data-skel="donut"] { container-type: inline-size; --skel-d: min(236px, 44cqw); }
+body.is-loading--initial .chart-box--sm[data-skel="donut"] { --skel-d: min(176px, 44cqw); }
+body.is-loading--initial [data-skel="donut"]::after {
+  top: calc(50% - var(--skel-d) / 2);
+  left: max(2cqw, calc(34cqw - var(--skel-d) / 2));
+  width: var(--skel-d);
+  height: var(--skel-d);
+  border-radius: 50%;
+  -webkit-mask: radial-gradient(farthest-side, transparent 63%, #000 64%);
+  mask: radial-gradient(farthest-side, transparent 63%, #000 64%);
+}
+body.is-loading--initial [data-skel="donut"]::before {
+  top: calc(50% - 48px);
+  right: 4cqw;
+  width: min(120px, 38cqw);
+  height: 96px;
+  -webkit-mask: var(--skel-mask-legend) left center / contain no-repeat;
+  mask: var(--skel-mask-legend) left center / contain no-repeat;
+}
+
+/* Compteur de résultats et pagination, remplis au rendu : place réservée. */
+body.is-loading--initial .search-result-count:empty { min-height: 18px; }
+body.is-loading--initial .stat-pagination:empty { min-height: 46px; }
+
+/* Avant que les scripts ne posent les nœuds fantômes : place réservée. */
+body.is-loading--initial .app-summary-grid:empty { min-height: 330px; }
+body.is-loading--initial .kpi-grid:empty { min-height: 84px; }
+body.is-loading--initial .timeline:empty { min-height: 200px; }
+
+/* Fin du 1er chargement : les données apparaissent en fondu court. */
+body.is-revealing :is([data-skel] > canvas, .big-card__sparkline > canvas, .data-table > tbody, .timeline, .stat-subblock__list, .big-card__value, .trend, .exploit-row strong, .progress-slim > span, #kpi-alertes .kpi-card__value) {
+  animation: fadeIn 0.4s var(--ease) both;
 }
 
 /* Rechargement : les anciennes données restent visibles mais grisées. */
@@ -2240,9 +2370,43 @@ body.is-loading #load-bar { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body.is-loading--initial :is(.big-card, .app-summary-grid, .kpi-grid, .panel__body, .data-table-wrap):not(:is(.big-card, .app-summary-grid, .kpi-grid, .panel__body, .data-table-wrap) *)::after { animation: none; background: var(--skel-base); }
+  .skel,
+  body.is-loading--initial :is(.big-card__value, .trend, .exploit-row strong, #kpi-alertes .kpi-card__value, .alert-chip__n, .big-card__sparkline, [data-skel])::after,
+  body.is-loading--initial [data-skel="donut"]::before,
+  body.is-loading--initial .progress-slim { animation: none; background-image: none; }
+  body.is-revealing * { animation: none !important; }
   #load-bar::before { animation: none; width: 100%; opacity: 0.6; }
 }
+
+/* ═══════════════════════════════════════
+   BLOCS SANS DONNÉES — tous les modules dont dépend le bloc (attribut
+   data-source, posé par loading.js) ont échoué au dernier chargement :
+   contenu remplacé par « Données indisponibles » + Réessayer. Un échec
+   partiel n'affiche aucune note : le bloc montre ce qui a été chargé.
+═══════════════════════════════════════ */
+.block-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 20px;
+  border: 1px dashed var(--border-hover);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: center;
+}
+.block-state > i { font-size: 26px; color: var(--warning); }
+.block-state > strong { font-size: 13.5px; color: var(--text-primary); }
+.block-state > span { max-width: 420px; }
+.block-state > .btn-refresh { margin-top: 6px; }
+.block-state:has(+ .kpi-grid) { margin-bottom: 20px; }
+
+.panel.is-unavailable > .panel__body > :not(.block-state),
+.big-card.is-unavailable > :not(.big-card__header, .block-state),
+.kpi-grid.is-unavailable { display: none; }
 
 
 /* ═══════════════════════════════════════
