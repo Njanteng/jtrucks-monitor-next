@@ -621,9 +621,9 @@ async function _refreshAllImpl() {
 
   const startKey = currentPeriodKey();
   const filter = getDateFilter();
-  // Modification 1 — Fenêtre 2× pour l'évolution du KPI Finance corrigé
-  // (caPrevisionnel = montant total des commandes, vue commande).
-  const periodDaysForEvo = PeriodState.currentDays === 0 ? 1 : PeriodState.currentDays;
+  // Évolution du KPI Finance (caPrevisionnel = montant total des commandes,
+  // vue commande) : commandes de la période précédente, bornée côté serveur.
+  const previousFilter = getPreviousPeriodFilter();
   const entries = [
     ...Object.entries(VIEWS),
     ["commandes_extended", VIEWS.commandes]
@@ -639,9 +639,7 @@ async function _refreshAllImpl() {
         if (CACHED_GLOBAL_VIEW_KEYS.includes(key)) return fetchCachedGlobalView(key, name);
         if (key === "carburation_stock") return fetchCarburationStock(name);
         if (key === "administration") return fetchView(name, {});
-        if (key === "commandes_extended") {
-          return fetchView(name, { lastUpdate: `d-${periodDaysForEvo * 2},*` });
-        }
+        if (key === "commandes_extended") return fetchView(name, previousFilter);
         return fetchView(name, filter);
       })
     );
@@ -652,7 +650,8 @@ async function _refreshAllImpl() {
       throw new Error("Le serveur FormSolution ne répond pas. Vérifiez votre connexion puis réessayez.");
     }
     // Échecs partiels : on garde les sections qui ont répondu et on signale les autres.
-    // (commandes_extended retombe déjà sur commandes plus bas.)
+    // (commandes_extended — période précédente du KPI Finance — n'est pas
+    // signalée : en échec, elle reste vide.)
     const failedLabels = [
       ...new Set(
         entries
@@ -683,37 +682,6 @@ async function _refreshAllImpl() {
         }
       }
     });
-
-    if (results[entries.length - 1].status === "rejected") {
-      next.commandes_extended = next.commandes || [];
-    }
-
-    // Périodes d'un seul jour (Aujourd'hui / Hier) : filtre client sur ce
-    // jour, le filtre serveur d-N,* allant toujours jusqu'à maintenant.
-    // Champ unique de référence : lastUpdate (plus aucune date métier utilisée ici).
-    // Comparaison en date LOCALE : lastUpdate est en UTC, une comparaison
-    // de chaînes ISO décalerait la journée d'une heure au Cameroun.
-    if (PeriodState.dayOffset !== null) {
-      const localDay = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-      const target = new Date();
-      target.setDate(target.getDate() - PeriodState.dayOffset);
-      const targetDay = localDay(target);
-      Object.keys(next).forEach((key) => {
-        if (
-          key === "administration" ||
-          key === "voyages_temps_reel" ||
-          key === "carburation_stock" ||
-          key === "factures_global" ||
-          key === "commandes_extended"
-        ) {
-          return;
-        }
-        next[key] = (next[key] || []).filter((row) => {
-          const d = new Date(row.lastUpdate || "");
-          return !isNaN(d.getTime()) && localDay(d) === targetDay;
-        });
-      });
-    }
 
     // Période changée en cours de route : un rechargement est déjà en file
     // (refreshAll), inutile d'afficher brièvement des données périmées.

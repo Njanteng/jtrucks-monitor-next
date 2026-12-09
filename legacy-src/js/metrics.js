@@ -1173,29 +1173,15 @@ function computeFinances() {
  * Modification 1 (suite) — Évolution du KPI Finance corrigé.
  * La carte Finance affiche désormais caPrevisionnel (Montant total des
  * commandes de la période) : sa tendance doit donc être calculée sur la
- * même base (commandes, pas commandes terminées), via la fenêtre étendue
- * dédiée (commandes_extended).
+ * même base (commandes, pas commandes terminées). commandes_extended contient
+ * les commandes de la période précédente, déjà bornée côté serveur
+ * (getPreviousPeriodFilter) : aucun filtre de dates ici.
  */
 function computeCaPrevisionnelEvolution() {
   const fin = computeFinances();
   const caPrev = fin.caPrevisionnel;
-  const now = new Date();
-  const periodDays = PeriodState.currentDays === 0 ? 1 : PeriodState.currentDays;
-  const currentStart = new Date(now);
-  currentStart.setDate(currentStart.getDate() - periodDays);
-  const prevStart = new Date(now);
-  prevStart.setDate(prevStart.getDate() - periodDays * 2);
 
-  const extended =
-    Store.data.commandes_extended || Store.data.commandes || [];
-
-  const prevCaPrev = getCommandesEligiblesMontant(extended)
-    .filter((r) => {
-      const dstr = r.lastUpdate || r.date_commande || "";
-      if (!dstr) return false;
-      const dt = new Date(dstr);
-      return dt >= prevStart && dt < currentStart;
-    })
+  const prevCaPrev = getCommandesEligiblesMontant(Store.data.commandes_extended || [])
     .reduce((s, r) => s + parseAmount(r.montant), 0);
 
   let evo;
