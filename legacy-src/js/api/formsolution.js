@@ -43,14 +43,10 @@ const VIEWS = {
   // du filtre global) a été retirée — les tops chauffeurs/véhicules
   // utilisent désormais voyages_periode déjà filtré par la période active.
 
-  // KPI "Quantité restante dans les cuves" : exception au même titre que
-  // administration / voyages_temps_reel. Ce KPI représente un STOCK
-  // (état courant), pas une donnée d'activité sur une période — il doit
-  // donc toujours refléter le dernier dossier Carburation enregistré dans
-  // FormSolution, quel que soit le filtre de dates choisi sur le tableau
-  // de bord (7j / 30j / personnalisé / Aujourd'hui…). Même vue que
-  // "carburation", mais chargée sans filtre de date.
-  carburation_stock: "carburation"
+  // KPI "Quantité restante dans les cuves" : un STOCK (état courant), pas
+  // une donnée d'activité — jamais filtré par la période. Requête nommée
+  // FormSolution (rest/execute), lue par fetchListeCuves().
+  cuves: "liste_des_cuves"
 };
 
 const MODULE_LABELS = {
@@ -63,7 +59,8 @@ const MODULE_LABELS = {
   carburation: "Carburation",
   voyages_temps_reel: "Voyage",
   factures_global: "Facturation",
-  carburation_stock: "Carburation",
+  cuves: "Carburation",
+  carburation_execution: "Carburation",
   commandes_extended: "Commande"
 };
 
@@ -272,6 +269,19 @@ const VIEW_DERIVED_PATHS = {
   ]
 };
 
+/**
+ * Métadonnées FormSolution d'un dossier (file:*), à la racine de chaque ligne
+ * de vue : jamais mises à plat en colonnes. Celles que lisent les calculs sont
+ * reprises explicitement par VIEW_FIELD_MAPS (workflowStatus, lastUpdate,
+ * application). Restent affichées : fileName (n° du dossier, souvent repris
+ * sous un nom métier : reference, name…) et lastUpdate (« Dernière mise à jour »).
+ */
+const FILE_METADATA_FIELDS = new Set([
+  "uuid", "workflowstatus", "lastupdate", "application", "documents",
+  "group", "lastuser", "owner", "period", "status", "step", "stepdate",
+  "stepdescription", "submitdate", "indexedvalues"
+]);
+
 const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isScalarList = (v) => Array.isArray(v) && v.every((x) => x === null || typeof x !== "object");
 
@@ -291,6 +301,10 @@ function addRemainingViewFields(viewName, row, map, out) {
   Object.keys(map).forEach((k) => taken.add(k.toLowerCase()));
 
   const put = (segments, value) => {
+    // Recopie du n° du dossier (ex. carburation.Demande.numero,
+    // caisse.Operation.numero) : déjà affiché en « N° <module> », et ce n'est
+    // pas une référence vers un autre dossier.
+    if (row.fileName && value === row.fileName) return;
     let key = segments.join("_");
     if (taken.has(key.toLowerCase())) key = `${viewName}_${key}`;
     for (let i = 2; taken.has(key.toLowerCase()); i++) key = `${segments.join("_")}_${i}`;
@@ -310,7 +324,7 @@ function addRemainingViewFields(viewName, row, map, out) {
 
   Object.entries(row).forEach(([k, v]) => {
     if (k === viewName && isPlainObject(v)) return walk(v, k, []); // champs métier, sans préfixe
-    if (consumed.has(k) || k === "uuid" || v === undefined) return;
+    if (consumed.has(k) || FILE_METADATA_FIELDS.has(k.toLowerCase()) || v === undefined) return;
     if (isPlainObject(v)) return walk(v, k, [k]);
     put([k], v);
   });
@@ -432,10 +446,10 @@ function releaseRequestSlot() {
   else _activeRequests--;
 }
 
-async function fetchViewPage(viewName, filters, first) {
+async function fetchViewPage(viewName, filters, first, max = VIEW_PAGE_SIZE) {
   const params = new URLSearchParams(filters);
   params.set("first", first);
-  params.set("max", VIEW_PAGE_SIZE);
+  params.set("max", max);
   const url = `${FORMSOLUTION_API_BASE}/rest/view/${viewName}/query?${params}`;
   await acquireRequestSlot();
   try {
@@ -503,22 +517,26 @@ async function fetchCachedGlobalView(key, viewName) {
 }
 
 /**
- * KPI stock cuves : seul le dernier dossier Carburation EXÉCUTÉ compte
- * (getDerniereCarburationExecutee, metrics.js). Fenêtres lastUpdate
- * croissantes : le dossier exécuté le plus récemment modifié se trouve
- * dans la plus petite fenêtre qui en contient un, inutile de charger les
- * ~900 dossiers de l'historique.
+ * KPI stock cuves : requête nommée liste_des_cuves (rest/execute). Réponse
+ * { columns: [{ name, type }], results: [[valeurs…]] } convertie en objets
+ * { id, quantite, stock_fermeture, qte_ordonnee_consommee, vanne, capacite,
+ * updated } — une ligne par cuve (CUVE20M3, CUVE30M3, FUTS).
  */
-const CARBURATION_STOCK_WINDOWS = ["d-2,*", "d-7,*", "d-30,*", null];
+const LISTE_CUVES_MAX_ROWS = 50;
 
-async function fetchCarburationStock(viewName) {
-  let rows = [];
-  for (const window of CARBURATION_STOCK_WINDOWS) {
-    rows = await fetchView(viewName, window ? { lastUpdate: window } : {});
-    const normalized = excludeArchives(rows.map((raw) => normalizeRow(viewName, raw)).filter(Boolean));
-    if (getDerniereCarburationExecutee(normalized)) break;
+async function fetchListeCuves(queryName) {
+  const url = `${FORMSOLUTION_API_BASE}/rest/execute/default/${queryName}?firstrow=1&maxrows=${LISTE_CUVES_MAX_ROWS}`;
+  await acquireRequestSlot();
+  try {
+    const resp = await fetchWithCookies(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} – ${queryName}`);
+    const data = await resp.json();
+    const names = (data && Array.isArray(data.columns) ? data.columns : []).map((c) => c.name);
+    const results = data && Array.isArray(data.results) ? data.results : [];
+    return results.map((values) => Object.fromEntries(names.map((name, i) => [name, values[i]])));
+  } finally {
+    releaseRequestSlot();
   }
-  return rows;
 }
 
 /**
@@ -621,12 +639,17 @@ async function _refreshAllImpl() {
 
   const startKey = currentPeriodKey();
   const filter = getDateFilter();
-  // Modification 1 — Fenêtre 2× pour l'évolution du KPI Finance corrigé
-  // (caPrevisionnel = montant total des commandes, vue commande).
-  const periodDaysForEvo = PeriodState.currentDays === 0 ? 1 : PeriodState.currentDays;
+  // Évolution du KPI Finance (caPrevisionnel = montant total des commandes,
+  // vue commande) : commandes de la période précédente, bornée côté serveur.
+  const previousFilter = getPreviousPeriodFilter();
+  // Rapport de consommation carburant (date d'exécution) : même vue que
+  // carburation, fenêtre lastUpdate sans borne de fin. Quand la période se
+  // termine aujourd'hui, c'est le même filtre : on réutilise carburation.
+  const executionSameAsPeriod = PeriodState.endDays === null;
   const entries = [
     ...Object.entries(VIEWS),
-    ["commandes_extended", VIEWS.commandes]
+    ["commandes_extended", VIEWS.commandes],
+    ["carburation_execution", VIEWS.carburation]
   ];
 
   try {
@@ -634,13 +657,14 @@ async function _refreshAllImpl() {
       entries.map(([key, name]) => {
         // Vues jamais filtrées par la période. Administration : référentiel
         // stable. Voyages temps réel : exception Exploitation. Factures_global :
-        // exclusion des voyages déjà facturés. Carburation_stock : KPI de stock
-        // (état courant des cuves), cf. getStockCarburant().
+        // exclusion des voyages déjà facturés. Cuves : KPI de stock (état
+        // courant des cuves, liste_des_cuves), cf. getStockCarburant().
         if (CACHED_GLOBAL_VIEW_KEYS.includes(key)) return fetchCachedGlobalView(key, name);
-        if (key === "carburation_stock") return fetchCarburationStock(name);
+        if (key === "cuves") return fetchListeCuves(name);
         if (key === "administration") return fetchView(name, {});
-        if (key === "commandes_extended") {
-          return fetchView(name, { lastUpdate: `d-${periodDaysForEvo * 2},*` });
+        if (key === "commandes_extended") return fetchView(name, previousFilter);
+        if (key === "carburation_execution") {
+          return executionSameAsPeriod ? Promise.resolve(null) : fetchView(name, getExecutionWindowFilter());
         }
         return fetchView(name, filter);
       })
@@ -652,7 +676,8 @@ async function _refreshAllImpl() {
       throw new Error("Le serveur FormSolution ne répond pas. Vérifiez votre connexion puis réessayez.");
     }
     // Échecs partiels : on garde les sections qui ont répondu et on signale les autres.
-    // (commandes_extended retombe déjà sur commandes plus bas.)
+    // (commandes_extended — période précédente du KPI Finance — n'est pas
+    // signalée : en échec, elle reste vide.)
     const failedLabels = [
       ...new Set(
         entries
@@ -684,36 +709,7 @@ async function _refreshAllImpl() {
       }
     });
 
-    if (results[entries.length - 1].status === "rejected") {
-      next.commandes_extended = next.commandes || [];
-    }
-
-    // Périodes d'un seul jour (Aujourd'hui / Hier) : filtre client sur ce
-    // jour, le filtre serveur d-N,* allant toujours jusqu'à maintenant.
-    // Champ unique de référence : lastUpdate (plus aucune date métier utilisée ici).
-    // Comparaison en date LOCALE : lastUpdate est en UTC, une comparaison
-    // de chaînes ISO décalerait la journée d'une heure au Cameroun.
-    if (PeriodState.dayOffset !== null) {
-      const localDay = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-      const target = new Date();
-      target.setDate(target.getDate() - PeriodState.dayOffset);
-      const targetDay = localDay(target);
-      Object.keys(next).forEach((key) => {
-        if (
-          key === "administration" ||
-          key === "voyages_temps_reel" ||
-          key === "carburation_stock" ||
-          key === "factures_global" ||
-          key === "commandes_extended"
-        ) {
-          return;
-        }
-        next[key] = (next[key] || []).filter((row) => {
-          const d = new Date(row.lastUpdate || "");
-          return !isNaN(d.getTime()) && localDay(d) === targetDay;
-        });
-      });
-    }
+    if (executionSameAsPeriod) next.carburation_execution = next.carburation;
 
     // Période changée en cours de route : un rechargement est déjà en file
     // (refreshAll), inutile d'afficher brièvement des données périmées.

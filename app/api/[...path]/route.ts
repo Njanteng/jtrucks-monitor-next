@@ -25,6 +25,9 @@ export const maxDuration = 60;
 const ALLOWED_PATHS = [
   /^\/rest\/view\/[A-Za-z0-9_.-]+\/query$/, // vues de données du dashboard
   /^\/rest\/auth\/me$/, // vérification de session
+  // Liste des cuves (stock carburant). Seule requête rest/execute relayée :
+  // les autres requêtes nommées restent bloquées.
+  /^\/rest\/execute\/default\/liste_des_cuves$/,
 ];
 
 const SKIP_RESPONSE_HEADERS = new Set([

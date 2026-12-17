@@ -1,0 +1,5 @@
+# Reverse proxy HTTPS du Monitor (certificat Let's Encrypt automatique).
+{$MONITOR_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy monitor:3000
+}

@@ -591,7 +591,7 @@
           <div class="page-header">
             <div>
               <h1>Rapports</h1>
-              <p class="page-header__sub">Exports et explorateur transverse</p>
+              <p class="page-header__sub">Rapports à la demande et explorateur transverse</p>
             </div>
             <div class="d-flex gap-2">
               <button type="button" class="btn-refresh" id="btn-explorer-csv">
@@ -600,6 +600,49 @@
               <button type="button" class="btn-refresh" id="btn-explorer-pdf">
                 <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
               </button>
+            </div>
+          </div>
+
+          <!-- ════ GÉNÉRATEUR DE RAPPORTS (report-builder.js, rapports enregistrés : /api/reports) ════ -->
+          <div class="panel" id="panel-report-builder" data-source="Commande Voyage Caisse Carburation Guérite Facturation Administration">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Générateur de rapports</div>
+                <div class="panel__subtitle" id="report-meta"></div>
+              </div>
+              <div class="panel__actions report-toolbar">
+                <select class="form-select form-select-sm report-toolbar__list" id="report-list" aria-label="Rapport"></select>
+                <button type="button" class="btn-refresh" id="btn-report-edit" aria-controls="report-editor" aria-expanded="false" hidden>
+                  <i class="bi bi-sliders" aria-hidden="true"></i> <span>Composer</span>
+                </button>
+                <button type="button" class="btn-refresh" id="btn-report-new"><i class="bi bi-plus-lg" aria-hidden="true"></i> Nouveau</button>
+                <button type="button" class="btn-refresh" id="btn-report-save" hidden><i class="bi bi-floppy" aria-hidden="true"></i> Enregistrer</button>
+                <button type="button" class="btn-refresh" id="btn-report-save-as" hidden><i class="bi bi-files" aria-hidden="true"></i> Enregistrer sous</button>
+                <button type="button" class="btn-refresh" id="btn-report-delete" hidden><i class="bi bi-trash" aria-hidden="true"></i> Supprimer</button>
+              </div>
+            </div>
+            <div class="panel__body">
+              <p class="report-editor__hint" id="report-readonly-hint" hidden>
+                Consultation seule : la création et la modification des rapports partagés sont réservées aux groupes autorisés.
+              </p>
+              <div class="report-editor" id="report-editor" hidden></div>
+              <div class="report-resume" id="report-resume"></div>
+              <div class="report-totals" id="report-totals"></div>
+              <div data-table-scope>
+                <div class="table-toolbar mb-2">
+                  <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-report" placeholder="Rechercher…" /></div>
+                  <button type="button" class="btn-refresh" id="btn-report-csv"><i class="bi bi-filetype-csv"></i> Exporter en CSV</button>
+                  <button type="button" class="btn-refresh" id="btn-report-pdf"><i class="bi bi-file-earmark-pdf"></i> Exporter en PDF</button>
+                </div>
+                <div class="search-result-count" id="search-report-count"></div>
+                <div class="data-table-wrap data-table-wrap--scroll">
+                  <table class="data-table">
+                    <thead id="thead-report"><tr></tr></thead>
+                    <tbody id="tbody-report"></tbody>
+                  </table>
+                </div>
+                <div class="stat-pagination" id="pagination-report"></div>
+              </div>
             </div>
           </div>
 
@@ -863,6 +906,9 @@
                 <p class="page-header__sub">Suivi des factures émises et encaissements</p>
               </div>
             </div>
+            <button type="button" class="btn-refresh" data-open-reports="facturation" title="Ouvrir le générateur de rapports sur ce module">
+              <i class="bi bi-table" aria-hidden="true"></i> Rapports
+            </button>
           </div>
           <div class="kpi-grid" id="kpi-facturation" data-skel-count="4" data-skel-variant="detail" data-source="Facturation"></div>
           <div class="panel" data-source="Facturation">
@@ -929,6 +975,9 @@
                 <p class="page-header__sub">Entrées et sorties de véhicules</p>
               </div>
             </div>
+            <button type="button" class="btn-refresh" data-open-reports="guerite" title="Ouvrir le générateur de rapports sur ce module">
+              <i class="bi bi-table" aria-hidden="true"></i> Rapports
+            </button>
           </div>
           <div class="kpi-grid" id="kpi-guerite" data-skel-count="3" data-source="Guérite"></div>
           <div class="panel" data-source="Guérite">
@@ -971,6 +1020,9 @@
                 <p class="page-header__sub">Encaissements, décaissements et opérations</p>
               </div>
             </div>
+            <button type="button" class="btn-refresh" data-open-reports="caisse" title="Ouvrir le générateur de rapports sur ce module">
+              <i class="bi bi-table" aria-hidden="true"></i> Rapports
+            </button>
           </div>
           <div class="kpi-grid" id="kpi-caisse" data-skel-count="4" data-skel-variant="hint" data-source="Caisse"></div>
           <div class="panel" data-source="Caisse">
@@ -1013,6 +1065,9 @@
                 <p class="page-header__sub">Suivi des missions et ressources mobilisées</p>
               </div>
             </div>
+            <button type="button" class="btn-refresh" data-open-reports="voyage" title="Ouvrir le générateur de rapports sur ce module">
+              <i class="bi bi-table" aria-hidden="true"></i> Rapports
+            </button>
           </div>
           <div class="kpi-grid" id="kpi-voyage" data-skel-count="4" data-source="Voyage"></div>
           <div class="kpi-grid" id="kpi-voyage-charges" data-skel-count="3" data-source="Voyage"></div>
@@ -1052,6 +1107,9 @@
                 <p class="page-header__sub">Carnet de commandes clients</p>
               </div>
             </div>
+            <button type="button" class="btn-refresh" data-open-reports="commande" title="Ouvrir le générateur de rapports sur ce module">
+              <i class="bi bi-table" aria-hidden="true"></i> Rapports
+            </button>
           </div>
           <div class="kpi-grid" id="kpi-commande" data-skel-count="4" data-skel-variant="detail" data-source="Commande"></div>
           <div class="panel" data-source="Commande">
@@ -1094,6 +1152,9 @@
                 <p class="page-header__sub">Ressources humaines et parc de véhicules</p>
               </div>
             </div>
+            <button type="button" class="btn-refresh" data-open-reports="administration" title="Ouvrir le générateur de rapports sur ce module">
+              <i class="bi bi-table" aria-hidden="true"></i> Rapports
+            </button>
           </div>
           <div class="kpi-grid" id="kpi-admin" data-skel-count="4" data-source="Administration"></div>
 
@@ -1182,6 +1243,9 @@
                 <p class="page-header__sub">Ravitaillements et consommation flotte</p>
               </div>
             </div>
+            <button type="button" class="btn-refresh" data-open-reports="carburation" title="Ouvrir le générateur de rapports sur ce module">
+              <i class="bi bi-table" aria-hidden="true"></i> Rapports
+            </button>
           </div>
           <div class="carbu-prix-row">
             <label for="carbu-prix-litre">Prix du litre (FCFA)</label>

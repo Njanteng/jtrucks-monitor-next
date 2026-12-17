@@ -12,3 +12,7 @@ legacy/manifest.json
 # tests
 test-results
 playwright-report
+
+# base SQLite locale du Monitor (lib/db.ts)
+/data
+/backups

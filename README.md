@@ -1,6 +1,6 @@
 # JTrucks Monitor (Next.js)
 
-Dashboard de supervision transport connecté à l'API FormSolution (`gm.guichet.africa`), prêt pour Vercel.
+Dashboard de supervision transport connecté à l'API FormSolution (`gm.guichet.africa`), déployé sur un VPS (Docker).
 
 ## Démarrer
 
@@ -12,12 +12,25 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 
 > Après avoir modifié un fichier de `legacy-src/js/`, relancez `npm run build:legacy` (automatique avec `dev` et `build`).
 
-## Déployer sur Vercel
+## Déployer sur un VPS
 
-1. Poussez le dossier sur GitHub/GitLab, importez-le dans Vercel (preset **Next.js**, racine = ce dossier).
-2. Variables d'environnement (voir `.env.example`) :
+Le Monitor a sa propre base **SQLite** (rapports enregistrés, plus tard la
+facturation). Il lui faut donc un disque persistant : il ne se déploie plus
+sur Vercel (disque éphémère).
+
+1. Sur le VPS : Docker + Docker Compose, le domaine pointé vers le serveur.
+2. Copier le projet, puis créer `.env` à côté de `docker-compose.yml` :
+   - `MONITOR_DOMAIN` — domaine public (certificat HTTPS automatique, Caddy)
+   - `REPORT_EDITORS` — groupes / comptes FormSolution autorisés à créer et
+     modifier les rapports partagés (ex. `SRV_LOGISTIQUE,SRV_COMPTABILITE`)
    - `FORMSOLUTION_HOST` — optionnel (défaut `gm.guichet.africa`)
-3. Onglet *Analytics* / *Speed Insights* du projet : cliquez sur **Enable** (les composants sont déjà intégrés).
+3. `docker compose up -d --build`
+4. Sauvegarde quotidienne de la base : `deploy/backup-db.sh` dans la crontab
+   (copie à chaud, 30 jours conservés dans `backups/`).
+
+Mise à jour : `git pull && docker compose up -d --build` (la base, dans le
+volume `monitor-data`, est conservée ; son schéma se met à jour tout seul au
+démarrage — `lib/db.ts`).
 
 ## Architecture
 
@@ -27,6 +40,8 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 | `app/api/login` | Login : construit le Basic Auth **côté serveur**, pose les cookies (HttpOnly, SameSite=Lax, Secure), limite à 8 échecs / 10 min / IP |
 | `app/api/logout` | Efface les cookies de session |
 | `app/global-not-found.tsx` | **Page 404** de toute adresse inconnue (statut HTTP 404, mode sombre, bouton « Retour au tableau de bord » si connecté, sinon « Retour à la connexion ») |
+| `lib/db.ts` | Base SQLite du Monitor (`node:sqlite`, fichier `${DATA_DIR}/monitor.db`), migrations versionnées |
+| `app/api/reports` | Rapports enregistrés : lecture pour tout compte connecté, écriture pour `REPORT_EDITORS` (`lib/auth.ts` vérifie la session auprès de FormSolution) |
 | `app/api/[...path]` | Proxy FormSolution **GET en liste blanche** (`rest/view/*/query`, `rest/auth/me`) |
 | `legacy/*.html` | Markup d'origine des pages |
 | `legacy-src/js/*` | Scripts d'origine du dashboard ; `scripts/build-legacy.mjs` les concatène et les minifie (hash) dans `public/assets/dist` |
@@ -97,6 +112,6 @@ Les seuils se règlent dans `ALERT_THRESHOLDS` (haut de `alerts.js`). Chaque rè
 
 ## Limites connues
 
-- Le limiteur de débit est **en mémoire** (par instance serverless) : protection « au mieux ». Pour une limite stricte, utiliser Upstash Redis / Vercel KV (`lib/rate-limit.ts`).
+- Le limiteur de débit est **en mémoire** (une seule instance sur le VPS) : il est remis à zéro à chaque redémarrage (`lib/rate-limit.ts`).
 - La CSP garde `'unsafe-inline'` (hydratation Next + attributs `onclick` du HTML d'origine).
 - Suivi d'erreurs (Sentry) non inclus : nécessite un compte et un DSN (`npx @sentry/wizard@latest -i nextjs`).

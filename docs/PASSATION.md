@@ -1,0 +1,165 @@
+# Passation — JTrucks Monitor (17/12/2026)
+
+Note destinée à la personne qui reprend le projet sur un autre poste. Le
+détail technique complet se trouve dans
+[reprise-filtre-periode-serveur.md](reprise-filtre-periode-serveur.md).
+
+## 1. Où en est le code
+
+- Branche de travail : **`filtre-periode-serveur`**. Tout est commité ; le
+  dernier commit est `418c8f6`.
+- **La branche n'est pas encore poussée sur GitHub** : les commits
+  `f05505b` et `418c8f6` n'existent que dans ce dossier.
+- **Aucune PR n'est ouverte.** Le texte de la PR est prêt dans
+  `.claude/pr-description.md` : la 1re ligne sert de titre, le reste de
+  corps.
+- Rien n'est fusionné dans `main`.
+
+Pour pousser la branche puis ouvrir la PR (cible `main`) :
+
+```powershell
+git push -u origin filtre-periode-serveur
+```
+
+Adresse pour ouvrir la PR :
+https://github.com/Njanteng/jtrucks-monitor-next/compare/main...filtre-periode-serveur?expand=1
+
+## 2. Mise en route sur le nouveau poste
+
+1. Installer **Node.js 24** (au minimum 22.13 : la base SQLite utilise
+   `node:sqlite`, intégré à Node) et Git.
+2. Copier le dossier. Mieux vaut **ne pas copier `node_modules`**
+   (plusieurs centaines de Mo, binaires propres au poste) : le supprimer de
+   la copie et le réinstaller.
+3. Dans le dossier :
+   ```powershell
+   npm ci
+   ```
+   ```powershell
+   npm run dev
+   ```
+   Puis ouvrir http://localhost:3000. On se connecte avec son propre compte
+   FormSolution.
+4. Après une modification dans `legacy-src/js/`, relancer
+   `npm run build:legacy`. C'est automatique avec `npm run dev` et
+   `npm run build`.
+5. Le build de production se lance **sans variable `NODE_ENV`** : Next 16.5
+   refuse une valeur non standard.
+
+### Fichiers sensibles ou locaux dans la copie
+- `.env` **est suivi par git** et contient `RESEND_API_KEY`. Si c'est une
+  vraie clé, elle est exposée : la retirer du dépôt
+  (`git rm --cached .env`), l'ajouter au `.gitignore` et **renouveler la
+  clé** chez Resend. La clé USB doit donc rester confidentielle.
+- `data/monitor.db` : base SQLite locale de test, avec les 6 modèles de
+  rapports. Elle peut être supprimée : elle se recrée seule au premier appel
+  de `/api/reports`.
+- `.claude/` : configuration locale de l'assistant (aperçu, texte de la
+  PR). Ce dossier n'est pas dans git.
+
+## 3. Ce qui a été fait
+
+### a. Filtre de période côté serveur (commits 3aabfb8, f05505b)
+- Les vues FormSolution ne renvoient plus tout l'historique : filtre
+  `lastUpdate=d-a,d-b` borné par la période choisie, tri
+  `order=lastUpdate&reverse=true`.
+  - « 7 derniers jours » = `d-6,*` ; « 30 derniers jours » = `d-29,*`.
+  - « Ce mois » démarre le 1er du mois.
+  - `submitDate=` ne filtre pas (FormSolution l'ignore) : seul `lastUpdate`
+    fonctionne.
+- **Stock carburant** : requête nommée `liste_des_cuves` (champ `quantite`
+  = vrai stock) ; route ajoutée à la liste blanche du proxy.
+- **Colonnes des tableaux** :
+  - les métadonnées FormSolution (uuid, step, owner…) sont masquées ; le
+    n° de dossier et « Dernière mise à jour » restent visibles ;
+  - le n° de dossier s'appelle partout « N° <module> » (N° Opération pour la
+    caisse, N° Mouvement pour la guérite) ; les colonnes qui recopiaient le
+    n° sont supprimées.
+
+### b. Carburation : litres servis (commit 418c8f6)
+- Les KPI « Volume Consommé » et « Coût estimé » reposent maintenant sur
+  les **litres réellement servis** (pompe du parc + fiches route), comptés à
+  la **date d'exécution**. Avant, c'était la quantité ordonnée.
+- Calcul dans `legacy-src/js/carburation-rapport.js`.
+- Contrôlé sur novembre 2026 contre le classeur de l'analyste du client :
+  - route : 66 389 L, identique à l'analyste ;
+  - pompe : 63 409 L. L'analyste trouve 64 286 L car il compte aussi des
+    ordres d'octobre.
+
+### c. Générateur de rapports dynamique (commit 418c8f6)
+Le client veut des rapports **dynamiques**, pas un tableau figé : le
+classeur de l'analyste n'était qu'un exemple.
+- **Onglet Rapports → « Générateur de rapports »**
+  (`legacy-src/js/report-builder.js`) :
+  - données : un jeu par module (Commande, Voyage, Caisse, Carburation,
+    Guérite, Facturation, Administration), plus 3 jeux carburation (ordres
+    servis, passages pompe, fiches route) ;
+  - mode **Regroupé** : jusqu'à 3 regroupements, dates par jour, semaine,
+    mois ou année, mesures (nombre, somme, moyenne, min, max, nombre
+    distinct) et totaux ;
+  - mode **Détail** : colonnes au choix ;
+  - filtres, tri et export CSV, Excel, PDF ou Word ;
+  - les champs proposés sont lus dans les données : un champ ajouté dans
+    FormSolution apparaît tout seul.
+- Un bouton **« Rapports »** dans chaque onglet de module ouvre le
+  générateur sur ce module.
+- **Rapports partagés** dans une base **SQLite** du Monitor :
+  - `lib/db.ts`, avec des migrations automatiques ;
+  - API `app/api/reports` ;
+  - 6 modèles carburation fournis, en lecture seule (« Enregistrer sous »
+    en fait une copie modifiable).
+- **Droits** : seuls les comptes listés dans `REPORT_EDITORS` peuvent
+  créer, modifier ou supprimer un rapport (`lib/auth.ts`).
+  - La liste accepte des identifiants de connexion ou des autorisations
+    FormSolution.
+  - Les **groupes** FormSolution (SRV_…) ne sont pas renvoyés par
+    `/rest/auth/me` et ne peuvent donc pas servir.
+  - En local (localhost), tout le monde peut éditer tant que la liste est
+    vide.
+- Le panneau figé « Rapport de consommation » de l'onglet Carburation a été
+  retiré.
+
+### d. Hébergement : départ de Vercel vers un VPS (commit 418c8f6)
+SQLite a besoin d'un disque permanent, ce que Vercel n'offre pas.
+- `next.config.mjs` : `output: "standalone"`.
+- `Dockerfile` (Node 24, base dans le volume `/data`).
+- `docker-compose.yml` avec Caddy (`deploy/Caddyfile`, HTTPS automatique).
+- `deploy/backup-db.sh` : sauvegarde quotidienne de la base, gardée 30 jours.
+- Mode d'emploi dans le README, section « Déployer sur un VPS ».
+- Vercel Analytics et Speed Insights ont été retirés.
+
+## 4. Reste à faire
+
+1. **Pousser la branche et ouvrir la PR** (section 1).
+2. **Lancer `npm test`** : build + tests e2e Playwright, **jamais lancés
+   depuis ces changements**. À surveiller :
+   - `next start` avec la sortie standalone (avertissement attendu) ;
+   - l'onglet Rapports, qui appelle désormais `/api/reports` ;
+   - le test de période `du=2026-10-01&au=2026-10-20`.
+3. **Corriger le problème `.env` / `RESEND_API_KEY`** (section 2).
+4. **Préparer le VPS** :
+   - Docker installé, le domaine pointé vers le serveur ;
+   - un fichier `.env` avec `MONITOR_DOMAIN` et `REPORT_EDITORS` (liste des
+     comptes autorisés, à obtenir du client) ;
+   - puis `docker compose up -d --build` et la sauvegarde
+     `deploy/backup-db.sh` en cron.
+5. **Fusionner dans `main`** une fois validé.
+6. **Suites prévues** (non commencées) :
+   - registre des anomalies carburation (codes A03…A21 du classeur de
+     l'analyste) ;
+   - règle d'imputation des écarts ;
+   - valorisation en FCFA avec des prix différents pompe / route ;
+   - **facturation directement dans le Monitor**, en s'appuyant sur la même
+     base SQLite.
+
+## 5. À savoir
+
+- Le jeu **Facturation** du générateur est vide : la vue
+  `jtrucks_factures_periode` n'existe plus côté FormSolution (erreur 400).
+  Cet échec est connu.
+- Le jeu **Administration** ne propose qu'un champ : ses données sont des
+  listes imbriquées.
+- Une vue FormSolution peut échouer ponctuellement sur une longue période :
+  réessayer avant de conclure à une régression.
+- Les données sont réelles et évoluent. Le 10/12, novembre comptait 448
+  ordres servis ; le 17/12, il en compte 447 (un dossier a été modifié).

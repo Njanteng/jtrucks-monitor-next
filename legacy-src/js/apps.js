@@ -562,6 +562,7 @@ function renderReportsFromStore() {
   // Point 8 — Tous les KPI de la section Rapports sont supprimés : seul
   // l'Explorateur de données est conservé.
   renderExplorer();
+  renderReportBuilder();
 }
 
 function buildExplorerRows() {
@@ -2482,24 +2483,32 @@ function renderCarburation() {
   const c = computeCarbuStats();
   const coutEstime = computeCoutEstimeCarburant(CarburationState.prixLitre, c.total);
 
-  // Quantité restante dans les cuves — lecture directe du dernier dossier
-  // Carburation RÉELLEMENT EXÉCUTÉ (getStockCarburant(), aucun recalcul à
-  // partir des consommations). Utilisée uniquement par le détail
+  // Quantité restante dans les cuves — lecture directe de la liste des
+  // cuves FormSolution (getStockCarburant(), aucun recalcul à partir des
+  // consommations). Utilisée uniquement par le détail
   // "kpi-carburation-cuves" ci-dessous (Cuve 20 m³ / Cuve 30 m³ / Stock
   // total) — le KPI principal "Volume Consommé" n'affiche plus le stock.
   const stock = getStockCarburant();
 
   fillKpiGrid("kpi-carburation", [
     {
-      // Même valeur et même logique que la carte résumé du Tableau de bord
-      // ("Volume Consomé" : formatLitres(carbu.total), carbu = computeCarbuStats()).
-      // Ne recalcule rien : réutilise directement c.total (aucun stock affiché ici).
+      // Litres servis (pompe + route) de la période, par date d'exécution :
+      // même valeur que la carte résumé du Tableau de bord (computeCarbuStats()).
       label: "Volume Consommé",
       value: formatLitres(c.total) ?? "—",
       icon: "bi-fuel-pump",
       variant: "warning",
       missing: c.total === null || c.total === undefined,
-      drilldown: registerKpiDrilldown("carbu-consommations", "Ravitaillements exécutés", getRavitaillementsCarburationExecutes().map((row) => ({ ...row, statut: row.statut ?? getNestedValue(row, "carburation.statut") ?? "EXECUTEE" })), "carburation", null, getRavitaillementDisplayColumns(Store.data.carburation || []))
+      hint: c.ordonne ? `Ordonné : ${formatLitres(c.ordonne)}` : "",
+      // Détail : ordres servis dans la période (mêmes lignes que la vue
+      // « Ordres » du rapport de consommation).
+      drilldown: registerKpiDrilldown(
+        "carbu-consommations",
+        "Ordres servis sur la période",
+        c.rows.map((row) => formatRapportConsoRow(row, RAPPORT_CONSO_ORDRES_COLUMNS)),
+        "rapport_conso",
+        RAPPORT_CONSO_ORDRES_COLUMNS
+      )
     },
     { label: "Nombre de voyages", value: formatNumber(c.voyagesCarbures), icon: "bi-signpost-2", variant: "primary", drilldown: "carbu-consommations" },
     {
@@ -2533,8 +2542,8 @@ function renderCarburation() {
       icon: "bi-fuel-pump-fill",
       variant: "success",
       missing: stock.total === null,
-      hint: stock.dernier && stock.dernier.lastUpdate
-        ? `Dernier relevé : ${formatDate(stock.dernier.lastUpdate) || "—"}`
+      hint: stock.capacite20 !== null || stock.capacite30 !== null
+        ? `Capacité : ${formatLitres((stock.capacite20 || 0) + (stock.capacite30 || 0))}`
         : ""
     }
   ]);

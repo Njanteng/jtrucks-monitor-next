@@ -874,7 +874,7 @@ const FIELD_LABELS = {
   reference: "Référence",
   numero_commande: "N° commande",
   numero_facture: "N° facture",
-  numero_voyage: "N° voyage",
+  numero_voyage: "N° Voyage",
   client: "Client",
   client_nom: "Client",
   montant: "Montant",
@@ -955,8 +955,12 @@ function humanizeFieldKey(key) {
 
 /**
  * Colonnes jamais affichées (ni proposées dans « Colonnes », ni exportées) :
- *  - champs TECHNIQUES FormSolution : Application, UUID, Workflow Status,
- *    Step / Status (le statut métier est « statut ») ;
+ *  - métadonnées FormSolution des dossiers (file:*) : uuid, workflowStatus,
+ *    application, documents, group, lastUser, owner, period, status, step,
+ *    stepDate, stepDescription, submitDate, indexedValues (le statut métier
+ *    est « statut »). Restent affichés : fileName (n° du dossier, souvent sous
+ *    son nom métier : reference, name…) et lastUpdate, en dernière colonne
+ *    (« Dernière mise à jour ») ;
  *  - listes affichées dans le panneau de détail : lignes de facture,
  *    événements d'un voyage.
  * Toute autre liste d'objets (briefings, matériel, motifs…) est écartée des
@@ -964,11 +968,20 @@ function humanizeFieldKey(key) {
  * Ces données restent lues telles quelles en arrière-plan (calculs, détail).
  */
 const DYNAMIC_COLUMNS_EXCLUDED = new Set([
-  "application",
   "uuid",
   "workflowstatus",
-  "step",
+  "application",
+  "documents",
+  "group",
+  "lastuser",
+  "owner",
+  "period",
   "status",
+  "step",
+  "stepdate",
+  "stepdescription",
+  "submitdate",
+  "indexedvalues",
   "facturelignes",
   "evenements",
   "evenement"
@@ -988,7 +1001,7 @@ const CARBURATION_COLUMNS_EXCLUDED = new Set(["cuves", "pompes"]);
  *   1. Statut                          (racine "statut")
  *   2. Véhicule                        (racine "Immatriculation" — PAS
  *                                      carburation.Demande.vehicule)
- *   3. NUMERO CARBURATION              (racine "name", renommée)
+ *   3. N° Carburation                  (racine "name", renommée)
  *   4. Volume carburant (L)            (colonne "carburation")
  *   5. Date / 6. Lieu                  (carburation.Demande.*, clés
  *      7. Chauffeur / 8. Demandeur      virtuelles "demande_*" résolues par
@@ -1314,12 +1327,10 @@ const CAISSE_BENEFICIARY_KEYS = ["beneficiaire_nom", "beneficiaire"];
 
 /**
  * Libellés d'en-tête du tableau PRINCIPAL "Opérations de caisse"
- * (moduleKey "caisse_principale") : renommage de "Référence" en
- * "Numéro de l'opération" et intitulé de la colonne calculée issue de la
- * fusion Débiteur + Bénéficiaire. Ne touche à aucune autre table.
+ * (moduleKey "caisse_principale") : intitulé de la colonne calculée issue de
+ * la fusion Débiteur + Bénéficiaire (le n° du dossier : DOSSIER_NUMBER_COLUMNS). Ne touche à aucune autre table.
  */
 const CAISSE_PRINCIPALE_COLUMN_LABELS = {
-  reference: "Numéro de l'opération",
   emetteur_beneficiaire: "EMETTEUR/BENEFICIAIRE"
 };
 
@@ -1345,7 +1356,6 @@ function moveCaisseStatutFirst(cols) {
 }
 
 /** Intitulés des colonnes du tableau Carburation (moduleKey "carburation") :
- * "name" → "NUMERO CARBURATION" (affichage bleu, voir renderDynamicTable),
  * racine "Immatriculation" → "Véhicule", "demande_chauffeur" → "Chauffeur"
  * et renommage de l'ancien "Numéro voyage" en "REFERENCE" (valeur inchangée).
  * La recherche d'intitulé est insensible à la casse de la clé réelle
@@ -1358,8 +1368,25 @@ const CARBURATION_COLUMN_LABELS = {
   demande_lieu: "Lieu",
   demande_chauffeur: "Chauffeur",
   demande_numero_voyage: "REFERENCE",
-  immatriculation: "Véhicule",
-  name: "NUMERO CARBURATION"
+  immatriculation: "Véhicule"
+};
+
+/**
+ * Colonne du n° de dossier (fileName FormSolution, l'identifiant du dossier)
+ * de chaque tableau, toujours intitulée « N° <module> ». Les autres champs
+ * qui recopient ce n° ne deviennent pas des colonnes (addRemainingViewFields,
+ * formsolution.js) ; Référence = N° Commande / N° Voyage est retirée par
+ * withoutRepeatedColumn.
+ */
+const DOSSIER_NUMBER_COLUMNS = {
+  carburation: ["name", "N° Carburation"],
+  caisse: ["reference", "N° Opération"],
+  caisse_principale: ["reference", "N° Opération"],
+  guerite: ["reference", "N° Mouvement"],
+  commande: ["reference", "N° Commande"],
+  commande_principale: ["reference", "N° Commande"],
+  voyage: ["reference", "N° Voyage"],
+  voyage_principale: ["reference", "N° Voyage"]
 };
 
 /** Première valeur non vide d'une liste de clés candidates (gère les
@@ -1521,9 +1548,11 @@ function formatCommandeClientCell(row) {
 /** Libellé d'en-tête d'une colonne : overrides du tableau PRINCIPAL Caisse
  * (renommage "Référence" + colonne fusionnée), des tableaux de factures
  * (STATUT + CLIENT fusionnée), du tableau Carburation (volume + colonnes
- * Demande) et du tableau Guérite (RÉFÉRENCE affichée "NUMERO MOUVEMENT"),
+ * Demande), n° de dossier « N° <module> » (DOSSIER_NUMBER_COLUMNS),
  * sinon humanisation standard identique à tous les autres tableaux. */
 function getColumnHeaderLabel(moduleKey, c) {
+  const dossierNumber = DOSSIER_NUMBER_COLUMNS[moduleKey];
+  if (dossierNumber && stripAccents(c).toLowerCase() === dossierNumber[0]) return dossierNumber[1];
   if (moduleKey === "caisse_principale" && CAISSE_PRINCIPALE_COLUMN_LABELS[c]) return CAISSE_PRINCIPALE_COLUMN_LABELS[c];
   if (c !== "client_code_nom") {
     const part = getMergedPartLabel(moduleKey, c);
@@ -1545,9 +1574,6 @@ function getColumnHeaderLabel(moduleKey, c) {
   if (moduleKey === "facturation_principale" || moduleKey === "facturation") {
     const label = FACTURATION_COLUMN_LABELS[normalizeCommandeKey(c)];
     if (label) return label;
-  }
-  if (moduleKey === "guerite" && stripAccents(c).toLowerCase() === "reference") {
-    return "NUMERO MOUVEMENT";
   }
   if (moduleKey === "voyages_a_facturer") {
     const norm = stripAccents(c).toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -2271,7 +2297,7 @@ function renderDynamicTable(theadId, tbodyId, rawRows, moduleKey, forcedColumns,
     .map((row, rowIdx) => {
       const cells = columns
         .map((c, i) => {
-          // NUMERO CARBURATION (colonne "name" du tableau Carburation) :
+          // N° Carburation (colonne "name" du tableau Carburation) :
           // même rendu bleu (.ref) que l'ancien "Numéro voyage".
           const type =
             moduleKey === "carburation" && String(c).toLowerCase() === "name"

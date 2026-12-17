@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.env
+.env.*
+!.env.example
+data
+test-results
+playwright-report
+public/vendor
+public/assets/dist
+legacy/manifest.json
+.claude
+backups

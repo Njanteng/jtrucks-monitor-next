@@ -1,0 +1,41 @@
+# Déploiement sur un VPS : Monitor + Caddy (HTTPS automatique Let's Encrypt).
+#
+#   1. DNS : faire pointer le domaine (MONITOR_DOMAIN) vers le VPS.
+#   2. Créer un fichier .env à côté de ce fichier (voir .env.example) :
+#        MONITOR_DOMAIN=monitor.example.com
+#        REPORT_EDITORS=SRV_LOGISTIQUE,SRV_COMPTABILITE
+#   3. docker compose up -d --build
+#
+# La base SQLite est dans le volume « monitor-data » (sauvegarde : README).
+services:
+  monitor:
+    build: .
+    restart: unless-stopped
+    environment:
+      FORMSOLUTION_HOST: ${FORMSOLUTION_HOST:-gm.guichet.africa}
+      REPORT_EDITORS: ${REPORT_EDITORS:-}
+      DATA_DIR: /data
+    volumes:
+      - monitor-data:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - monitor
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      MONITOR_DOMAIN: ${MONITOR_DOMAIN:?Renseignez MONITOR_DOMAIN dans .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  monitor-data:
+  caddy-data:
+  caddy-config:

@@ -338,10 +338,10 @@ function seriesFacturationHistogram(rows) {
       end.setDate(end.getDate() - PeriodState.dayOffset);
       start = new Date(end);
     } else {
-      // "7 jours" → 7 barres (aujourd'hui + les 6 jours précédents), etc.
-      const n = PeriodState.currentDays || 7;
+      // Même début que le filtre serveur d-currentDays : "7 derniers jours"
+      // (d-6,*) → 7 barres, "Ce mois" → depuis le 1er du mois, etc.
       start = new Date(end);
-      start.setDate(start.getDate() - (n - 1));
+      start.setDate(start.getDate() - (PeriodState.currentDays ?? 6));
     }
   }
 
@@ -371,7 +371,7 @@ function seriesFacturationHistogram(rows) {
  * Bornes [start, end] (Date locale) de la période active (PeriodState — le
  * filtre de période global du Dashboard). Miroir exact de
  * seriesFacturationHistogram : personnalisé → plage exacte ; "Aujourd'hui" →
- * un seul jour ; sinon currentDays (7 → aujourd'hui + les 6 jours précédents).
+ * un seul jour ; sinon depuis d-currentDays (7 derniers jours : d-6 → 7 jours).
  */
 function getPeriodCalendarRange() {
   const now = new Date();
@@ -416,9 +416,9 @@ function getPeriodCalendarRange() {
         start = startOfYear(now);
         break;
       default: {
-        const n = PeriodState.currentDays || 7;
+        // Même début que le filtre serveur d-currentDays (7 derniers jours → d-6).
         start = new Date(end);
-        start.setDate(start.getDate() - (n - 1));
+        start.setDate(start.getDate() - (PeriodState.currentDays ?? 6));
       }
     }
   }
@@ -542,7 +542,7 @@ function filterValidRows(rows, moduleKey) {
  * cuves. Référence désormais unique pour toute la partie Carburation :
  *   - getNestedValue()            → lecture sécurisée d'un chemin imbriqué
  *   - getConsommationCarburant()  → consommation totale de carburant
- *   - getStockCarburant()         → quantité restante dans les cuves
+ *   - getStockCarburant()         → quantité restante dans les cuves (liste_des_cuves)
  * ══════════════════════════════════════════════════════════════════
  */
 
@@ -669,25 +669,6 @@ function isCarburationDossierExecutee(dossier) {
 }
 
 /**
- * Parcourt tous les dossiers Carburation du plus récent au plus ancien
- * (tri par lastUpdate décroissant) et retourne le premier qui correspond
- * à une carburation réellement exécutée (ignore les demandes créées ou
- * approuvées non encore exécutées). Retourne null si aucune carburation
- * exécutée n'est trouvée.
- */
-function getDerniereCarburationExecutee(dossiers) {
-  const sorted = [...(dossiers || [])].sort((a, b) => {
-    const da = new Date(a.lastUpdate || 0);
-    const db = new Date(b.lastUpdate || 0);
-    return db - da;
-  });
-  for (const dossier of sorted) {
-    if (isCarburationDossierExecutee(dossier)) return dossier;
-  }
-  return null;
-}
-
-/**
  * Consommation totale de carburant — somme, sur tous les dossiers
  * Carburation de la période (Store.data.carburation), des
  * consommation_totale de Cuve20 et Cuve30 (dossier.carburation.Execution).
@@ -735,140 +716,29 @@ function findValueByKeyDeep(obj, keyNameLower, maxDepth = 6) {
 }
 
 /**
- * Recherche récursive (profondeur limitée) du premier tableau contenant
- * des éléments avec un champ "id" ressemblant à une cuve (ex. "CUVE20M3"),
- * quel que soit le nom/emplacement exact de ce tableau dans le dossier.
- */
-function findCuvesArrayDeep(obj, maxDepth = 6) {
-  if (!obj || typeof obj !== "object" || maxDepth < 0) return null;
-  for (const k of Object.keys(obj)) {
-    const v = obj[k];
-    if (
-      Array.isArray(v) &&
-      v.some((item) => item && typeof item === "object" && normalizeCuveId(item.id).includes("CUVE"))
-    ) {
-      return v;
-    }
-  }
-  for (const k of Object.keys(obj)) {
-    const v = obj[k];
-    if (v && typeof v === "object") {
-      const found = findCuvesArrayDeep(v, maxDepth - 1);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-/**
- * Quantité restante dans les cuves — JAMAIS recalculée à partir des
- * consommations. Règle stricte :
- *   1) récupérer tous les dossiers de Carburation (source non filtrée
- *      par la période — Store.data.carburation_stock, avec repli sur
- *      Store.data.carburation si la vue dédiée est vide/indisponible) ;
- *   2) trier les dossiers par lastUpdate du plus récent au plus ancien ;
- *   3) ne garder que le dossier le plus récent ;
- *   4) lire directement les quantités déjà enregistrées dans ce
- *      dossier, via dernier.cuves ou, si nécessaire,
- *      dernier.carburation.Cuve20m3.quantite / .Cuve30m3.quantite.
- * Utilisée partout où le tableau de bord affiche la Quantité restante
- * Cuve 20 m³, Cuve 30 m³, et le Volume total des cuves (= somme des deux).
+ * Quantité restante dans les cuves — lue directement dans la liste des
+ * cuves FormSolution (Store.data.cuves, requête liste_des_cuves : une ligne
+ * par cuve avec id, quantite, capacite…), jamais recalculée à partir des
+ * consommations. C'est un stock (état courant) : la liste n'est pas filtrée
+ * par la période. Seules CUVE20M3 et CUVE30M3 comptent dans le total.
  */
 function getStockCarburant() {
-  // ⚠️ Un tableau vide [] est "truthy" en JS : un simple `||` ne bascule
-  // jamais sur le repli. On teste donc explicitement la longueur.
-  const data =
-    Store.data.carburation_stock && Store.data.carburation_stock.length
-      ? Store.data.carburation_stock
-      : Store.data.carburation || [];
-
-  if (!data.length) return { cuve20: null, cuve30: null, total: null, dernier: null };
-
-  // Règle métier : ne jamais utiliser une simple demande (créée ou
-  // approuvée) — uniquement la carburation la plus récente réellement
-  // exécutée (voir getDerniereCarburationExecutee / isCarburationDossierExecutee).
-  const dernier = getDerniereCarburationExecutee(data);
-
-  if (!dernier) {
-    if (window.console && console.warn) {
-      console.warn(
-        "[JTrucks Monitor] Aucune carburation réellement exécutée trouvée parmi les dossiers " +
-          "Carburation (uniquement des demandes créées/approuvées en attente d'exécution)."
-      );
-    }
-    return { cuve20: null, cuve30: null, total: null, dernier: null };
-  }
-
-  let cuve20 = null;
-  let cuve30 = null;
-
-  // 1) Essayer via le tableau 'cuves' — priorité à la correspondance exacte
-  // par identifiant (id == "CUVE20M3" / "CUVE30M3"), avec repli sur
-  // l'ancienne correspondance par libellé/position si l'id exact est
-  // absent (anciens formats de dossiers Carburation). On cherche d'abord
-  // 'cuves' à la racine du dossier, puis — si absent — n'importe où dans
-  // le dossier (structure FormSolution pouvant varier).
-  let cuves = getNestedValue(dernier, "cuves");
-  if (!Array.isArray(cuves) || !cuves.length) {
-    cuves = findCuvesArrayDeep(dernier);
-  }
-  if (Array.isArray(cuves) && cuves.length > 0) {
-    const findById = (idWanted) => cuves.find((c) => normalizeCuveId(c.id) === idWanted);
-    const findByLabel = (needle) =>
-      cuves.find((c) =>
-        stripAccents(String(c.nom || c.libelle || c.type || c.identifiant || ""))
-          .toUpperCase()
-          .includes(needle)
-      );
-    const readQuantite = (c) =>
-      c ? (c.quantite ?? c.quantite_restante ?? c.stock ?? c.niveau ?? c.valeur) : undefined;
-    const parNom20 = findById("CUVE20M3") || findByLabel("20");
-    const parNom30 = findById("CUVE30M3") || findByLabel("30");
-    const q20 = parNom20 ? readQuantite(parNom20) : cuves.length >= 1 ? readQuantite(cuves[0]) : undefined;
-    const q30 = parNom30 ? readQuantite(parNom30) : cuves.length >= 2 ? readQuantite(cuves[1]) : undefined;
-    cuve20 = q20 !== undefined ? parseAmount(q20) : null;
-    cuve30 = q30 !== undefined ? parseAmount(q30) : null;
-  }
-
-  // 2) Sinon, lire directement dernier.carburation.Cuve20m3.quantite / Cuve30m3.quantite
-  if (cuve20 === null) {
-    const v = getNestedValue(dernier, "carburation.Cuve20m3.quantite");
-    if (v !== undefined) cuve20 = parseAmount(v);
-  }
-  if (cuve30 === null) {
-    const v = getNestedValue(dernier, "carburation.Cuve30m3.quantite");
-    if (v !== undefined) cuve30 = parseAmount(v);
-  }
-
-  // 3) Dernier repli : recherche profonde de "Cuve20m3"/"Cuve30m3" (ou
-  // variantes de casse) n'importe où dans le dossier, puis de leur champ
-  // "quantite" à l'intérieur.
-  if (cuve20 === null) {
-    const bloc20 = findValueByKeyDeep(dernier, "cuve20m3");
-    const v = bloc20 && typeof bloc20 === "object" ? findValueByKeyDeep(bloc20, "quantite") : undefined;
-    if (v !== undefined) cuve20 = parseAmount(v);
-  }
-  if (cuve30 === null) {
-    const bloc30 = findValueByKeyDeep(dernier, "cuve30m3");
-    const v = bloc30 && typeof bloc30 === "object" ? findValueByKeyDeep(bloc30, "quantite") : undefined;
-    if (v !== undefined) cuve30 = parseAmount(v);
-  }
-
+  const cuves = Store.data.cuves || [];
+  const find = (id) => cuves.find((c) => normalizeCuveId(c.id) === id) || null;
+  const read = (cuve, field) =>
+    cuve && cuve[field] !== undefined && cuve[field] !== null && cuve[field] !== "" ? parseAmount(cuve[field]) : null;
+  const c20 = find("CUVE20M3");
+  const c30 = find("CUVE30M3");
+  const cuve20 = read(c20, "quantite");
+  const cuve30 = read(c30, "quantite");
   const total = cuve20 === null && cuve30 === null ? null : (cuve20 || 0) + (cuve30 || 0);
-
-  if (cuve20 === null && cuve30 === null && window.console && console.warn) {
-    // Aide au diagnostic : un dossier Carburation existe bien, mais aucune
-    // des structures connues (cuves[] / carburation.CuveXXm3 / recherche
-    // profonde) n'a été trouvée dedans. Le JSON complet est loggé pour
-    // permettre d'identifier le nom exact des champs à utiliser.
-    console.warn(
-      "[JTrucks Monitor] Stock cuves introuvable dans le dernier dossier Carburation. " +
-        "Copiez le JSON ci-dessous pour ajuster la lecture des champs :",
-      JSON.parse(JSON.stringify(dernier))
-    );
-  }
-
-  return { cuve20, cuve30, total, dernier };
+  return {
+    cuve20,
+    cuve30,
+    total,
+    capacite20: read(c20, "capacite"),
+    capacite30: read(c30, "capacite")
+  };
 }
 
 /**
@@ -1173,29 +1043,15 @@ function computeFinances() {
  * Modification 1 (suite) — Évolution du KPI Finance corrigé.
  * La carte Finance affiche désormais caPrevisionnel (Montant total des
  * commandes de la période) : sa tendance doit donc être calculée sur la
- * même base (commandes, pas commandes terminées), via la fenêtre étendue
- * dédiée (commandes_extended).
+ * même base (commandes, pas commandes terminées). commandes_extended contient
+ * les commandes de la période précédente, déjà bornée côté serveur
+ * (getPreviousPeriodFilter) : aucun filtre de dates ici.
  */
 function computeCaPrevisionnelEvolution() {
   const fin = computeFinances();
   const caPrev = fin.caPrevisionnel;
-  const now = new Date();
-  const periodDays = PeriodState.currentDays === 0 ? 1 : PeriodState.currentDays;
-  const currentStart = new Date(now);
-  currentStart.setDate(currentStart.getDate() - periodDays);
-  const prevStart = new Date(now);
-  prevStart.setDate(prevStart.getDate() - periodDays * 2);
 
-  const extended =
-    Store.data.commandes_extended || Store.data.commandes || [];
-
-  const prevCaPrev = getCommandesEligiblesMontant(extended)
-    .filter((r) => {
-      const dstr = r.lastUpdate || r.date_commande || "";
-      if (!dstr) return false;
-      const dt = new Date(dstr);
-      return dt >= prevStart && dt < currentStart;
-    })
+  const prevCaPrev = getCommandesEligiblesMontant(Store.data.commandes_extended || [])
     .reduce((s, r) => s + parseAmount(r.montant), 0);
 
   let evo;
@@ -1799,13 +1655,9 @@ function computeMontantVoyagesMetier(rows = getAllVoyages()) {
   return getVoyagesMontantEligibles(rows).reduce((sum, v) => sum + parseAmount(v.montant_voyage || v.montant), 0);
 }
 
-/* Carburation : consommation = litres réellement distribués, jamais un
- * compteur/index de pompe. Cette liste est la source unique du KPI et du
- * détail cliquable. */
-function getRavitaillementsCarburationExecutes() {
-  return (Store.data.carburation || []).filter(isDossierCarburationExecutee);
-}
-
+/* Volume d'un dossier dans la colonne « VOLUME(L) » du tableau Carburation
+ * (computeRavitaillementQuantite, tables.js). Les KPI de consommation
+ * utilisent, eux, les litres servis (buildRapportConsommation). */
 function getVolumeRavitaillementDistribue(dossier) {
   const paths = [
     "quantite_distribuee", "quantiteDistribuee", "volume_distribue", "volumeDistribue",
@@ -1826,35 +1678,28 @@ function getVolumeRavitaillementDistribue(dossier) {
   return null;
 }
 
-function getRavitaillementsVolumesExecutes() {
-  return getRavitaillementsCarburationExecutes()
-    .map((dossier) => ({ dossier, litres: getVolumeRavitaillementDistribue(dossier) }))
-    .filter(({ litres }) => litres !== null);
-}
-
-function getVolumeConsomme() {
-  return getRavitaillementsVolumesExecutes().reduce((total, item) => total + item.litres, 0);
-}
-
-function computeCarbuStats() {
-  const ravitaillements = getRavitaillementsVolumesExecutes();
-  const total = ravitaillements.reduce((sum, item) => sum + item.litres, 0);
-  const byVehicle = new Map();
-  ravitaillements.forEach(({ dossier, litres }) => {
-    const vehicle = dossier.vehicule_immatriculation || dossier.vehicule || getNestedValue(dossier, "carburation.vehicule") || "Non renseigné";
-    byVehicle.set(vehicle, (byVehicle.get(vehicle) || 0) + litres);
-  });
-  const top = [...byVehicle.entries()].sort((a, b) => b[1] - a[1]);
+/**
+ * KPI Carburation (onglet Carburation et carte résumé du Tableau de bord) :
+ * litres RÉELLEMENT SERVIS dans la période (pompe + fiches route, par date
+ * d'exécution) — même calcul que le rapport de consommation
+ * (buildRapportConsommation, carburation-rapport.js), jamais la quantité
+ * ordonnée. « voyagesCarbures » = voyages distincts des ordres servis.
+ */
+function computeCarbuStats(rapport = buildRapportConsommation()) {
+  const { totaux, vehicules, ordres } = rapport;
+  const top = vehicules.slice(0, 5);
   return {
-    total,
-    nbRavitaillements: ravitaillements.length,
-    voyagesCarbures: ravitaillements.length,
-    vehiculesRavitailles: byVehicle.size,
-    moy: ravitaillements.length ? total / ravitaillements.length : null,
-    consoMoyenne: ravitaillements.length ? total / ravitaillements.length : null,
-    topLabels: top.slice(0, 5).map(([vehicle]) => vehicle),
-    topValues: top.slice(0, 5).map(([, litres]) => litres),
-    rows: ravitaillements
+    total: totaux.servi,
+    ordonne: totaux.ordonne,
+    nbRavitaillements: totaux.nb_ordres,
+    voyagesCarbures: totaux.nb_voyages,
+    vehiculesRavitailles: totaux.nb_vehicules,
+    moy: totaux.nb_ordres ? totaux.servi / totaux.nb_ordres : null,
+    consoMoyenne: totaux.nb_ordres ? totaux.servi / totaux.nb_ordres : null,
+    topLabels: top.map((v) => v.vehicule),
+    topValues: top.map((v) => v.servi),
+    rows: ordres,
+    rapport
   };
 }
 

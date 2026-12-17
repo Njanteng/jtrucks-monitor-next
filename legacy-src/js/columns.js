@@ -44,6 +44,8 @@ const ColumnManager = (() => {
     // Rapport de carburation (11 colonnes) : stocks et consommation en priorité
     rapport: [/^date$/, /^quantite consommee$/, /stock ouverture/, /stock fermeture/, /ecart theorique/, /ecart pompiste/, /stock theorique/, /quantite l/],
     ravitaillements: [/^date$/, /^quantite$/, /cuve 20/, /cuve 30/, /autres/],
+    // Générateur de rapports (report-builder.js) : colonnes choisies par l'utilisateur, toutes affichées
+    report: "all",
     facturation: [/statut/, /numero facture|\bn facture/, /client/, /montant ttc|montant/, /montant ht/, /date facture|date/, /echeance/, /immatriculation/],
     "voyages-a-facturer": [/numero bordereau|bordereau/, /client/, /marchandise/, /numero voyage|\bn voyage/, /statut/, /date/, /montant/],
     guerite: [/decision|statut/, /immatriculation|vehicule/, /chauffeur/, /date sortie/, /heure sortie/, /demandeur/, /motif/, /type/],
@@ -124,7 +126,7 @@ const ColumnManager = (() => {
   function defaultVisible(t) {
     const hideable = t.cols.filter((c) => c.hideable);
     const limit = defaultCount();
-    if (hideable.length <= limit) return new Set(t.cols.map((c) => c.id));
+    if (hideable.length <= limit || PRIORITIES[t.key] === "all") return new Set(t.cols.map((c) => c.id));
 
     const rules = PRIORITIES[t.key] || GENERIC;
     const chosen = [];
@@ -234,11 +236,16 @@ const ColumnManager = (() => {
   // ───────────────── Bouton « Colonnes » ─────────────────
   function mountButton(t) {
     const panel = t.table.closest(".panel");
+    // Plusieurs tableaux dans un même panneau (ex. vues du rapport de
+    // consommation) : chaque zone [data-table-scope] a sa propre barre, et
+    // « Colonnes » se place avant le menu « Exporter » de SA zone.
+    const scope = t.table.closest("[data-table-scope]");
     // Menu « Exporter » (ou, avant sa création, boutons btn-…-csv / btn-…-pdf) : « Colonnes » se place juste avant.
-    const anchor =
-      panel &&
-      (panel.querySelector(".panel__header .export-menu") ||
-        panel.querySelector('.panel__header [id^="btn-"][id$="-csv"], .panel__header [id^="btn-"][id$="-pdf"], [data-csv-table], [data-pdf-table]'));
+    const anchor = scope
+      ? scope.querySelector('.export-menu, [id^="btn-"][id$="-csv"]')
+      : panel &&
+        (panel.querySelector(".panel__header .export-menu") ||
+          panel.querySelector('.panel__header [id^="btn-"][id$="-csv"], .panel__header [id^="btn-"][id$="-pdf"], [data-csv-table], [data-pdf-table]'));
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn-refresh col-tools__btn";

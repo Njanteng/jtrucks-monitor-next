@@ -31,6 +31,8 @@ const immutable = [{ key: "Cache-Control", value: "public, max-age=31536000, imm
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  // Serveur Node autonome (.next/standalone) pour le VPS : voir Dockerfile.
+  output: "standalone",
   // Page 404 unique pour TOUTE adresse inconnue (app/global-not-found.tsx) : l'application a
   // plusieurs mises en page racine (tableau de bord, connexion), donc pas de not-found.tsx commun.
   experimental: { globalNotFound: true, agentUpgrade: "security" },

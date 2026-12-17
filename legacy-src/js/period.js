@@ -11,17 +11,54 @@ const PeriodState = {
   // filtre serveur `d-N,*` va toujours jusqu'à maintenant : pour "Hier",
   // c'est ce décalage qui permet d'écarter les données du jour côté client.
   dayOffset: 0,
+  // Borne de fin du filtre serveur, en jours avant aujourd'hui : null = fin
+  // indéterminée (*), sinon d-endDays (ex. 1 pour "Hier" → d-1,d-1).
+  endDays: null,
   label: "Aujourd'hui",
   customFrom: null,
   customTo: null
 };
 
 /**
- * CORRECTIF v10 : toujours envoyer un filtre serveur (jamais {}).
- * Même en mode "Aujourd'hui", lastUpdate = 'd-0,*'.
+ * Valeur d'un filtre lastUpdate FormSolution : d-start,d-end (bornes
+ * incluses, en jours avant aujourd'hui) ; end null → "*" (indéterminée).
+ * Ex. d-0,* aujourd'hui ; d-1,d-1 hier ; d-69,d-50 du 01/10 au 20/10.
+ */
+function lastUpdateRange(start, end) {
+  return `d-${start},${end === null || end === undefined ? "*" : `d-${end}`}`;
+}
+
+/**
+ * Filtre serveur de la période active : toute la période est bornée côté
+ * serveur, aucun filtre de dates côté client. Toujours un filtre (jamais {}) :
+ * même en mode "Aujourd'hui", lastUpdate = 'd-0,*'.
  */
 function getDateFilter() {
-  return { lastUpdate: `d-${PeriodState.currentDays},*` };
+  return { lastUpdate: lastUpdateRange(PeriodState.currentDays, PeriodState.endDays) };
+}
+
+/**
+ * Filtre serveur de la période précédente : même nombre de jours, juste
+ * avant le début de la période active (une fin indéterminée compte jusqu'à
+ * aujourd'hui). Ex. Aujourd'hui → d-1,d-1 ; Hier → d-2,d-2 ;
+ * 01/10 → 20/10 (d-69,d-50) → d-89,d-70.
+ */
+function getPreviousPeriodFilter() {
+  const start = PeriodState.currentDays;
+  const end = PeriodState.endDays ?? 0;
+  const length = Math.max(1, start - end + 1);
+  return { lastUpdate: lastUpdateRange(start + length, start + 1) };
+}
+
+/**
+ * Filtre serveur du rapport de consommation carburant (regroupé par date
+ * d'exécution) : dossiers modifiés depuis le début de la période, sans borne
+ * de fin. Un passage pompe ou une fiche route est toujours enregistré avant
+ * la dernière modification du dossier (lastUpdate >= date d'exécution), mais
+ * un dossier exécuté dans la période peut avoir été modifié après sa fin.
+ */
+function getExecutionWindowFilter() {
+  return { lastUpdate: lastUpdateRange(PeriodState.currentDays, null) };
 }
 
 /** Jours écoulés depuis une date (minuit local) jusqu'à maintenant */
@@ -66,6 +103,7 @@ function setPeriodFromLabel(label, customFrom, customTo) {
   PeriodState.customTo = customTo || null;
   PeriodState.isTodayMode = false;
   PeriodState.dayOffset = null;
+  PeriodState.endDays = null;
 
   const now = new Date();
 
@@ -76,16 +114,25 @@ function setPeriodFromLabel(label, customFrom, customTo) {
       PeriodState.currentDays = 0;
       break;
     case "Hier":
-      // d-1,* (hier + aujourd'hui), puis filtre client sur hier seul.
+      // d-1,d-1 : hier seul, borné côté serveur.
       PeriodState.dayOffset = 1;
       PeriodState.currentDays = 1;
+      PeriodState.endDays = 1;
       break;
     case "7 derniers jours":
-      PeriodState.currentDays = 7;
+      // d-6,* : aujourd'hui + les 6 jours précédents (7 jours, comme le libellé).
+      PeriodState.currentDays = 6;
       break;
     case "30 derniers jours":
-      PeriodState.currentDays = 30;
+      // d-29,* : aujourd'hui + les 29 jours précédents (30 jours).
+      PeriodState.currentDays = 29;
       break;
+    case "Cette semaine": {
+      // Depuis le lundi de la semaine (même début que getPeriodRange()).
+      const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+      PeriodState.currentDays = daysSince(monday);
+      break;
+    }
     case "Ce mois":
       PeriodState.currentDays = daysSince(startOfMonth(now));
       break;
@@ -99,18 +146,17 @@ function setPeriodFromLabel(label, customFrom, customTo) {
       PeriodState.currentDays = daysSince(startOfYear(now));
       break;
     default: {
-      // Personnalisé "YYYY-MM-DD → YYYY-MM-DD" ou libellé libre
-      if (customFrom && customTo) {
-        const from = new Date(customFrom);
-        const to = new Date(customTo);
-        if (!isNaN(from) && !isNaN(to)) {
-          const span = Math.max(0, Math.ceil((to - from) / (1000 * 60 * 60 * 24)));
-          PeriodState.currentDays = Math.max(span, daysSince(from));
-        } else {
-          PeriodState.currentDays = 7;
-        }
+      // Personnalisé "YYYY-MM-DD → YYYY-MM-DD" (dates locales) ou libellé libre.
+      // Début d-(jours depuis "du") ; fin d-(jours depuis "au"), ou * si
+      // "au" est aujourd'hui ou plus tard. Ex. 01/10 → 20/10 le 09/12 : d-69,d-50.
+      const from = customFrom && customTo ? localDateFromIso(customFrom) : null;
+      const to = from ? localDateFromIso(customTo) : null;
+      if (from && to) {
+        PeriodState.currentDays = daysSince(from);
+        const endDays = daysSince(to);
+        PeriodState.endDays = endDays > 0 ? endDays : null;
       } else {
-        PeriodState.currentDays = 7;
+        PeriodState.currentDays = 6; // comme "7 derniers jours"
       }
       break;
     }
