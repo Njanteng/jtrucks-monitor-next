@@ -1,6 +1,6 @@
 /**
- * Modèles de rapports fournis (insérés par la migration 1 de lib/db.ts,
- * lecture seule). Les jeux de données et les champs sont ceux de
+ * Modèles de rapports fournis (écrits dans la table jtrucks_reports par
+ * lib/reports-store.ts, is_template = vrai, lecture seule). Les jeux de données et les champs sont ceux de
  * legacy-src/js/report-builder.js.
  */
 import type { ReportDefinition, ReportModule } from "./reports";

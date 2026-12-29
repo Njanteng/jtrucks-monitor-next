@@ -26,8 +26,7 @@ https://github.com/Njanteng/jtrucks-monitor-next/compare/main...filtre-periode-s
 
 ## 2. Mise en route sur le nouveau poste
 
-1. Installer **Node.js 24** (au minimum 22.13 : la base SQLite utilise
-   `node:sqlite`, intégré à Node) et Git.
+1. Installer **Node.js 24** et Git.
 2. Copier le dossier. Mieux vaut **ne pas copier `node_modules`**
    (plusieurs centaines de Mo, binaires propres au poste) : le supprimer de
    la copie et le réinstaller.
@@ -51,9 +50,9 @@ https://github.com/Njanteng/jtrucks-monitor-next/compare/main...filtre-periode-s
   vraie clé, elle est exposée : la retirer du dépôt
   (`git rm --cached .env`), l'ajouter au `.gitignore` et **renouveler la
   clé** chez Resend. La clé USB doit donc rester confidentielle.
-- `data/monitor.db` : base SQLite locale de test, avec les 6 modèles de
-  rapports. Elle peut être supprimée : elle se recrée seule au premier appel
-  de `/api/reports`.
+- `data/` : sauvegardes locales des tables FormSolution réécrites
+  (`data/sauvegardes`). Un ancien `data/monitor.db` (SQLite, abandonné le
+  29/12/2026) peut être supprimé.
 - `.claude/` : configuration locale de l'assistant (aperçu, texte de la
   PR). Ce dossier n'est pas dans git.
 
@@ -103,7 +102,9 @@ classeur de l'analyste n'était qu'un exemple.
     FormSolution apparaît tout seul.
 - Un bouton **« Rapports »** dans chaque onglet de module ouvre le
   générateur sur ce module.
-- **Rapports partagés** dans une base **SQLite** du Monitor :
+- **Rapports partagés** dans une base **SQLite** du Monitor (remplacée le
+  29/12/2026 par la table FormSolution `jtrucks_reports`, droits
+  FormSolution `STUDIO_DATASOURCE_EDIT` ; voir le README) :
   - `lib/db.ts`, avec des migrations automatiques ;
   - API `app/api/reports` ;
   - 6 modèles carburation fournis, en lecture seule (« Enregistrer sous »
@@ -139,18 +140,16 @@ SQLite a besoin d'un disque permanent, ce que Vercel n'offre pas.
 3. **Corriger le problème `.env` / `RESEND_API_KEY`** (section 2).
 4. **Préparer le VPS** :
    - Docker installé, le domaine pointé vers le serveur ;
-   - un fichier `.env` avec `MONITOR_DOMAIN` et `REPORT_EDITORS` (liste des
-     comptes autorisés, à obtenir du client) ;
-   - puis `docker compose up -d --build` et la sauvegarde
-     `deploy/backup-db.sh` en cron.
+   - un fichier `.env` avec `MONITOR_DOMAIN` ;
+   - puis `docker compose up -d --build`.
 5. **Fusionner dans `main`** une fois validé.
 6. **Suites prévues** (non commencées) :
    - registre des anomalies carburation (codes A03…A21 du classeur de
      l'analyste) ;
    - règle d'imputation des écarts ;
    - valorisation en FCFA avec des prix différents pompe / route ;
-   - **facturation directement dans le Monitor**, en s'appuyant sur la même
-     base SQLite.
+   - **facturation directement dans le Monitor**, dans des tables
+     FormSolution comme les rapports.
 
 ## 5. À savoir
 

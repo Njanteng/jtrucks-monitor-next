@@ -13,6 +13,6 @@ legacy/manifest.json
 test-results
 playwright-report
 
-# base SQLite locale du Monitor (lib/db.ts)
+# données locales du Monitor : sauvegardes des tables FormSolution (lib/formsolution-data.ts)
 /data
 /backups

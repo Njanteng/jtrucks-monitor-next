@@ -3,7 +3,8 @@
  *
  * Le serveur ne calcule rien : les données viennent de FormSolution, dans le
  * navigateur (legacy-src/js/report-builder.js). Il stocke seulement la
- * définition, après en avoir contrôlé la forme et la taille.
+ * définition, après en avoir contrôlé la forme et la taille, dans la table
+ * FormSolution jtrucks_reports (lib/reports-store.ts).
  */
 
 export const REPORT_MODULES = [
@@ -129,32 +130,4 @@ export function parseReportInput(body: unknown): { ok: true; value: ReportInput 
     if (err instanceof InvalidReport) return { ok: false, error: err.message };
     throw err;
   }
-}
-
-export type ReportRow = {
-  id: number;
-  name: string;
-  module: string;
-  description: string;
-  definition: string;
-  is_template: number;
-  created_by: string;
-  updated_by: string;
-  created_at: string;
-  updated_at: string;
-};
-
-export function toApi(r: ReportRow) {
-  return {
-    id: r.id,
-    name: r.name,
-    module: r.module,
-    description: r.description,
-    definition: JSON.parse(r.definition) as ReportDefinition,
-    isTemplate: r.is_template === 1,
-    createdBy: r.created_by,
-    updatedBy: r.updated_by,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  };
 }

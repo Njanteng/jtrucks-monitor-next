@@ -2,8 +2,8 @@
  * ══════════════════════════════════════════════════════════════════
  * Générateur de rapports (onglet Rapports)
  * ══════════════════════════════════════════════════════════════════
- * Rapport = DÉFINITION (enregistrée sur le serveur, base SQLite du Monitor,
- * /api/reports) appliquée aux données de la période chargées depuis
+ * Rapport = DÉFINITION (enregistrée dans la table FormSolution jtrucks_reports,
+ * via /api/reports) appliquée aux données de la période chargées depuis
  * FormSolution. Rien n'est figé : jeu de données, regroupements, mesures,
  * filtres et colonnes sont choisis par l'utilisateur.
  *

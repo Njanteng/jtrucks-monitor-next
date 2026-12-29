@@ -14,23 +14,25 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 
 ## Déployer sur un VPS
 
-Le Monitor a sa propre base **SQLite** (rapports enregistrés, plus tard la
-facturation). Il lui faut donc un disque persistant : il ne se déploie plus
-sur Vercel (disque éphémère).
+Le Monitor n'a plus de base à lui : les rapports enregistrés et le rapport
+journalier carburant sont dans des tables **FormSolution**
+(`jtrucks_reports`, `reservoirs_carburant`, `voies_consommation_carburant`),
+lues et écrites avec la session de l'utilisateur. Il garde seulement, sur
+disque, une sauvegarde JSON de chaque table avant de la réécrire
+(`${DATA_DIR}/sauvegardes`) : le dossier `/data` doit donc rester un volume
+persistant.
 
 1. Sur le VPS : Docker + Docker Compose, le domaine pointé vers le serveur.
 2. Copier le projet, puis créer `.env` à côté de `docker-compose.yml` :
    - `MONITOR_DOMAIN` — domaine public (certificat HTTPS automatique, Caddy)
-   - `REPORT_EDITORS` — groupes / comptes FormSolution autorisés à créer et
-     modifier les rapports partagés (ex. `SRV_LOGISTIQUE,SRV_COMPTABILITE`)
    - `FORMSOLUTION_HOST` — optionnel (défaut `gm.guichet.africa`)
 3. `docker compose up -d --build`
-4. Sauvegarde quotidienne de la base : `deploy/backup-db.sh` dans la crontab
-   (copie à chaud, 30 jours conservés dans `backups/`).
+4. Écrire dans les tables demande le droit FormSolution
+   `STUDIO_DATASOURCE_EDIT` : c'est lui qui décide qui peut enregistrer un
+   rapport ou clôturer une journée (aucun réglage côté Monitor).
 
-Mise à jour : `git pull && docker compose up -d --build` (la base, dans le
-volume `monitor-data`, est conservée ; son schéma se met à jour tout seul au
-démarrage — `lib/db.ts`).
+Mise à jour : `git pull && docker compose up -d --build` (les sauvegardes,
+dans le volume `monitor-data`, sont conservées).
 
 ## Architecture
 
@@ -40,8 +42,7 @@ démarrage — `lib/db.ts`).
 | `app/api/login` | Login : construit le Basic Auth **côté serveur**, pose les cookies (HttpOnly, SameSite=Lax, Secure), limite à 8 échecs / 10 min / IP |
 | `app/api/logout` | Efface les cookies de session |
 | `app/global-not-found.tsx` | **Page 404** de toute adresse inconnue (statut HTTP 404, mode sombre, bouton « Retour au tableau de bord » si connecté, sinon « Retour à la connexion ») |
-| `lib/db.ts` | Base SQLite du Monitor (`node:sqlite`, fichier `${DATA_DIR}/monitor.db`), migrations versionnées |
-| `app/api/reports` | Rapports enregistrés : lecture pour tout compte connecté, écriture pour `REPORT_EDITORS` (`lib/auth.ts` vérifie la session auprès de FormSolution) |
+| `app/api/reports` | Rapports enregistrés, dans la table FormSolution `jtrucks_reports` (`lib/reports-store.ts`) : lecture pour tout compte connecté, écriture avec le droit `STUDIO_DATASOURCE_EDIT` ; les 6 modèles fournis (`lib/report-templates.ts`) y sont écrits la première fois qu'un compte autorisé ouvre la liste |
 | `app/api/carburation/rapport-journalier` | Rapport journalier carburant : GET lit `reservoirs_carburant` et `voies_consommation_carburant`, POST clôture la journée, avec la session FormSolution de l'utilisateur (droit `STUDIO_DATASOURCE_EDIT` requis pour écrire, aucun identifiant côté serveur) — `lib/rapport-journalier.ts`, réécriture sûre des tables par `lib/formsolution-data.ts`, sauvegardes dans `${DATA_DIR}/sauvegardes` |
 | `app/api/[...path]` | Proxy FormSolution **GET en liste blanche** (`rest/view/*/query`, `rest/auth/me`) |
 | `legacy/*.html` | Markup d'origine des pages |
