@@ -560,51 +560,89 @@ async function rjConfirmCloture() {
 
 /* ───────── PDF (mise en page de l'ancien rapport de la démarche) ───────── */
 
+/** Couleurs du papier à en-tête Groupe Magnong. */
+const RJ_PDF = {
+  navy: [40, 56, 144],
+  navyDark: [28, 40, 110],
+  yellow: [248, 192, 0],
+  yellowTint: [255, 247, 220],
+  totalTint: [234, 237, 248],
+  zebra: [247, 248, 252],
+  rule: [222, 226, 238],
+  ink: [33, 37, 41],
+  muted: [120, 126, 140],
+  red: [190, 30, 45]
+};
+
 /**
  * A4 portrait sur le papier à en-tête, en sections empilées comme l'ancien
  * « Rapport journalier de carburation » : Pompes, Statistiques de la journée,
- * Réception de carburant, Quantités mesurées dans les cuves, Écarts.
+ * Réception de carburant, Quantités mesurées dans les cuves, Écarts,
+ * Observations, puis lieu, date et signatures.
  */
 async function generateRapportJournalierPdf(r = computeRapportJournalier(), { final = false } = {}) {
   if (!(await ensurePdfLibs())) return;
   const { jsPDF } = window.jspdf;
+  const C = RJ_PDF;
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
   const margins = await applyPdfPageTemplate(doc, "portrait");
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const usable = pageWidth - margins.left - margins.right;
+  const left = margins.left;
+  const right = pageWidth - margins.right;
   const t = (v) => cleanPdfCellText(v);
-  const n = (v, digits = 0) => (v === null || v === undefined || Number.isNaN(v) ? "" : t(formatNumber(v, digits)));
+  const fmt = (v, digits = 0) => (v === null || v === undefined || Number.isNaN(v) ? "" : t(formatNumber(v, digits)));
+  /** Cellule numérique : négatif en rouge. */
+  const num = (v, digits = 0) => ({ content: fmt(v, digits), styles: typeof v === "number" && v < 0 ? { textColor: C.red } : {} });
+  const dash = () => ({ content: "—", styles: { textColor: C.muted } });
   const cols = r.colonnes;
-  const bold = (content) => ({ content: t(content), styles: { fontStyle: "bold" } });
-
-  let y = margins.top - 6;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(19);
-  doc.setTextColor(0);
-  doc.text(t(`Rapport journalier de carburation du ${rapportFrDate(r.date)}`), pageWidth / 2, y, { align: "center" });
-  if (!final) {
-    y += 13;
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
-    doc.setTextColor(200, 30, 60);
-    doc.text("APERÇU — journée non clôturée", pageWidth / 2, y, { align: "center" });
-    doc.setTextColor(0);
-  }
-  y += 8;
-
-  const section = (title) => {
-    if (y + 60 > pageHeight - margins.bottom) {
+  const ensureSpace = (h) => {
+    if (y + h > pageHeight - margins.bottom) {
       doc.addPage();
       y = margins.top;
     }
-    doc.setFont("helvetica", "bolditalic");
-    doc.setFontSize(9.5);
-    doc.setTextColor(0);
-    doc.text(t(title), margins.left, y + 10);
-    y += 13;
   };
-  const table = (head, body, columnStyles) => {
+
+  // Titre
+  let y = margins.top - 8;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(17);
+  doc.setTextColor(...C.navy);
+  doc.text(t(`Rapport journalier de carburation du ${rapportFrDate(r.date)}`), pageWidth / 2, y, { align: "center" });
+  doc.setFillColor(...C.yellow);
+  doc.rect(pageWidth / 2 - 22, y + 8, 44, 2.2, "F");
+  y += 14;
+  if (!final) {
+    const label = "APERÇU — JOURNÉE NON CLÔTURÉE";
+    doc.setFontSize(7);
+    const w = doc.getTextWidth(label) + 16;
+    doc.setDrawColor(...C.red);
+    doc.setLineWidth(0.7);
+    doc.roundedRect(pageWidth / 2 - w / 2, y + 2, w, 12, 6, 6, "S");
+    doc.setTextColor(...C.red);
+    doc.text(label, pageWidth / 2, y + 10.3, { align: "center" });
+    y += 16;
+  }
+  y += 2;
+
+  const section = (title, need = 70) => {
+    ensureSpace(need);
+    y += 7;
+    doc.setFillColor(...C.yellow);
+    doc.rect(left, y, 3, 10, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.6);
+    doc.setTextColor(...C.navy);
+    doc.text(t(title.toUpperCase()), left + 8, y + 8, { charSpace: 0.5 });
+    y += 14;
+  };
+
+  /**
+   * Tableau de la charte : en-tête bleu marine, lignes zébrées, chiffres à
+   * droite, colonne Total (totalCol) en gras sur fond bleuté.
+   */
+  const table = (head, body, { columnStyles, numericCols, totalCol = null }) => {
     doc.autoTable({
       startY: y,
       theme: "plain",
@@ -615,25 +653,39 @@ async function generateRapportJournalierPdf(r = computeRapportJournalier(), { fi
       margin: { left: margins.left, right: margins.right, top: margins.top, bottom: margins.bottom },
       styles: {
         font: "helvetica",
-        fontSize: 8.5,
-        textColor: 20,
-        cellPadding: { top: 4.4, bottom: 4.4, left: 3, right: 3 },
-        lineColor: [215, 215, 215],
-        lineWidth: { bottom: 0.6 },
-        fillColor: false,
+        fontSize: 8.2,
+        textColor: C.ink,
+        cellPadding: { top: 3.6, bottom: 3.6, left: 6, right: 6 },
+        lineColor: C.rule,
+        lineWidth: { bottom: 0.5 },
         valign: "middle",
         overflow: "linebreak"
       },
-      headStyles: { fillColor: [189, 189, 189], fontStyle: "normal", textColor: 20, lineWidth: 0 }
+      headStyles: { fillColor: C.navy, textColor: 255, fontStyle: "bold", fontSize: 7.6, lineWidth: 0 },
+      alternateRowStyles: { fillColor: C.zebra },
+      didParseCell: (d) => {
+        const i = d.column.index;
+        if (numericCols.includes(i) && d.cell.colSpan === 1) d.cell.styles.halign = "right";
+        if (totalCol !== null && i === totalCol) {
+          if (d.section === "head") d.cell.styles.fillColor = C.navyDark;
+          else {
+            d.cell.styles.fontStyle = "bold";
+            d.cell.styles.fillColor = C.totalTint;
+          }
+        }
+      }
     });
-    y = doc.lastAutoTable.finalY + 8;
+    y = doc.lastAutoTable.finalY;
   };
 
   // Pompes : deux pompes côte à côte, comme l'ancien rapport.
   section("Pompes");
-  const pompeWidths = { 0: { cellWidth: usable * 0.3 }, 1: { cellWidth: usable * 0.2 }, 2: { cellWidth: usable * 0.3 }, 3: { cellWidth: usable * 0.2 } };
+  const pompeOpts = {
+    columnStyles: { 0: { cellWidth: usable * 0.32 }, 1: { cellWidth: usable * 0.18 }, 2: { cellWidth: usable * 0.32, cellPadding: { top: 3.6, bottom: 3.6, left: 18, right: 6 } }, 3: { cellWidth: usable * 0.18 } },
+    numericCols: [1, 3]
+  };
   if (!r.pompes.length) {
-    table(["Données", "", "", ""], [[t("Aucune pompe dans la table voies_consommation_carburant."), "", "", ""]], pompeWidths);
+    table(["Données", "", "", ""], [[{ content: t("Aucune pompe dans la table voies_consommation_carburant."), colSpan: 4 }]], pompeOpts);
   }
   for (let k = 0; k < r.pompes.length; k += 2) {
     const pair = r.pompes.slice(k, k + 2);
@@ -644,25 +696,36 @@ async function generateRapportJournalierPdf(r = computeRapportJournalier(), { fi
       const a = String.fromCharCode(65 + i * 2);
       const b = String.fromCharCode(66 + i * 2);
       head.push("Données", t(p.label));
-      rows[0].push(t(`Index début (${a})`), n(p.debut));
-      rows[1].push(t(`Index fin (${b})`), n(p.fin));
-      rows[2].push(t(`Consommation index P${i + 1}(${b}-${a})`), n(p.conso));
+      rows[0].push(t(`Index début (${a})`), num(p.debut));
+      rows[1].push(t(`Index fin (${b})`), num(p.fin));
+      rows[2].push(t(`Consommation index P${i + 1} (${b}-${a})`), num(p.conso));
     });
     while (head.length < 4) {
       head.push("");
       rows.forEach((row) => row.push(""));
     }
-    if (k + 2 >= r.pompes.length) rows.push([bold("Consommation index totale (5)"), n(r.consoIndex), "", ""]);
-    table(head, rows, pompeWidths);
+    if (k + 2 >= r.pompes.length) {
+      const hl = { fillColor: C.yellowTint, fontStyle: "bold", textColor: C.navy };
+      rows.push([
+        { content: "Consommation index totale (5)", styles: hl },
+        { content: fmt(r.consoIndex), styles: hl },
+        { content: "", styles: hl },
+        { content: "", styles: hl }
+      ]);
+    }
+    table(head, rows, pompeOpts);
   }
 
+  // Grilles par réservoir
   const labelWidth = usable * 0.4;
   const valueWidth = (usable - labelWidth) / (cols.length + 1);
   const gridStyles = { 0: { cellWidth: labelWidth } };
   for (let i = 1; i <= cols.length + 1; i++) gridStyles[i] = { cellWidth: valueWidth };
+  const totalCol = cols.length + 1;
+  const gridOpts = { columnStyles: gridStyles, numericCols: Array.from({ length: cols.length + 1 }, (_, i) => i + 1), totalCol };
   const gridHead = ["Données", ...cols.map((c) => t(rjPdfReservoirLabel(c.id))), "Total"];
-  const row = (label, key, digits = 0) => [t(label), ...cols.map((c) => n(c[key], digits)), n(r.total[key], digits)];
-  const spanRow = (label, text) => [t(label), { content: t(text), colSpan: cols.length }, ""];
+  const row = (label, key, digits = 0) => [t(label), ...cols.map((c) => num(c[key], digits)), num(r.total[key], digits)];
+  const spanRow = (label, content, styles = {}) => [t(label), { content: t(content), colSpan: cols.length, styles }, ""];
 
   section("Statistiques de la journée");
   table(gridHead, [
@@ -670,43 +733,64 @@ async function generateRapportJournalierPdf(r = computeRapportJournalier(), { fi
     row("Stock d'ouverture (2)", "ouverture"),
     row("Quantité ordonnée consommée (3)", "ordonnee"),
     row("Quantité consommée vanne (4)", "vanne")
-  ], gridStyles);
+  ], gridOpts);
 
   section("Réception de carburant");
+  const recue = r.reception.recue;
   table(gridHead, [
-    spanRow("Date", r.reception.recue ? rapportFrDate(r.date) : ""),
-    spanRow("Fournisseur", r.reception.fournisseur),
+    spanRow("Date", recue ? rapportFrDate(r.date) : "—", recue ? {} : { textColor: C.muted }),
+    spanRow("Fournisseur", recue ? r.reception.fournisseur || "—" : "Aucune réception ce jour", recue ? {} : { textColor: C.muted, fontStyle: "italic" }),
     row("Quantité (7)", "reception")
-  ], gridStyles);
+  ], gridOpts);
 
   section("Quantités mesurées dans les cuves");
   table(gridHead, [
-    [t("Jauge (CM) (8)"), ...cols.map((c) => (c.hasJauge ? n(c.jauge, 1) : "")), n(r.total.jauge, 1)],
+    [t("Jauge (cm) (8)"), ...cols.map((c) => (c.hasJauge ? num(c.jauge, 1) : dash())), num(r.total.jauge, 1)],
     row("Quantité (L) (9)", "quantite"),
     row("Stock de fermeture (10)", "fermeture")
-  ], gridStyles);
+  ], gridOpts);
 
   section("Écarts");
   table(gridHead, [
-    [t("Écart pompiste (6) = (3) - (5)"), ...cols.map(() => ""), n(r.ecartPompiste, 1)],
-    row("Écart théorique (11) = (10) + (3) + (4) - (2) - (7)", "ecartTheo", 1),
-    [{ content: "Observations", styles: { fontStyle: "bolditalic" } }, { content: t(r.observations || ""), colSpan: cols.length + 1 }]
-  ], gridStyles);
+    [t("Écart pompiste (6) = (3) - (5)"), ...cols.map(() => ""), num(r.ecartPompiste, 1)],
+    row("Écart théorique (11) = (10) + (3) + (4) - (2) - (7)", "ecartTheo", 1)
+  ], gridOpts);
+
+  // Observations : cadre arrondi.
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.6);
+  const obsLines = doc.splitTextToSize(t(r.observations || ""), usable - 16);
+  const obsHeight = Math.max(30, obsLines.length * 11 + 14);
+  section("Observations", obsHeight + 30);
+  doc.setDrawColor(...C.rule);
+  doc.setLineWidth(0.8);
+  doc.roundedRect(left, y, usable, obsHeight, 4, 4, "S");
+  doc.setFont("helvetica", obsLines.length ? "normal" : "italic");
+  doc.setTextColor(...(obsLines.length ? C.ink : C.muted));
+  doc.text(obsLines.length ? obsLines : ["Aucune observation."], left + 8, y + 13);
+  y += obsHeight;
 
   // Lieu, date et signatures.
-  if (y + 60 > pageHeight - margins.bottom) {
-    doc.addPage();
-    y = margins.top;
-  }
-  const signX = margins.left + usable * 0.62;
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(9.5);
-  doc.setTextColor(0);
-  doc.text(t(`Fait à Douala, le ${rapportFrDate(r.date)}`), signX, y + 16);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.text("Le pompiste", margins.left, y + 40);
-  doc.text(t("Le contrôleur"), signX, y + 40);
+  ensureSpace(86);
+  y += 16;
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(8.8);
+  doc.setTextColor(...C.ink);
+  doc.text(t(`Fait à Douala, le ${rapportFrDate(r.date)}`), right, y, { align: "right" });
+  y += 10;
+  const gap = 24;
+  const boxW = (usable - gap) / 2;
+  [["Le pompiste", left], ["Le contrôleur", left + boxW + gap]].forEach(([label, x]) => {
+    doc.setFillColor(...C.yellow);
+    doc.rect(x, y, 3, 10, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.4);
+    doc.setTextColor(...C.navy);
+    doc.text(t(label.toUpperCase()), x + 8, y + 8, { charSpace: 0.5 });
+    doc.setDrawColor(...C.rule);
+    doc.setLineWidth(0.8);
+    doc.roundedRect(x, y + 15, boxW, 46, 4, 4, "S");
+  });
 
   const filename = `rapport-journalier-carburant_${r.date}${final ? "" : "_apercu"}.pdf`;
   doc.save(filename);
