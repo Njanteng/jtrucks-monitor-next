@@ -1,22 +1,20 @@
 /**
  * Identité de l'utilisateur côté serveur, pour les routes qui écrivent dans
- * la base du Monitor (rapports enregistrés…).
+ * les tables FormSolution (rapports enregistrés, rapport journalier…).
  *
  * Le Monitor n'a pas ses propres comptes : la session est celle de
  * FormSolution. On rejoue le cookie reçu sur /rest/auth/me ; le compte
  * renvoyé dit qui est connecté et à quels groupes il appartient. Résultat
  * gardé 60 s par cookie (empreinte SHA-256, jamais le cookie lui-même).
  *
- * Droits d'édition : REPORT_EDITORS = liste séparée par des virgules
- * d'identifiants de connexion ou d'autorisations FormSolution
- * (ex. "lucav,jdupont" ou "ADMIN_VIEW_EDIT"). « * » = tout compte connecté.
- * Vide = personne (sauf en local, pour développer). /rest/auth/me ne
- * renvoie PAS les groupes (SRV_…) : ils ne peuvent pas servir ici tant
- * que FormSolution ne les expose pas.
+ * Droits d'écriture : ceux de FormSolution. canEdit est vrai si le compte a
+ * l'autorisation STUDIO_DATASOURCE_EDIT (renvoyée par /rest/auth/me) ; il ne
+ * sert qu'à afficher ou masquer les boutons, car FormSolution refuse de
+ * toute façon l'écriture d'une table à un compte qui ne l'a pas.
  */
 import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { UPSTREAM_TIMEOUT_MS, isLocalHost, upstreamUrl } from "./formsolution";
+import { UPSTREAM_TIMEOUT_MS, upstreamUrl } from "./formsolution";
 
 export type CurrentUser = {
   login: string;
@@ -40,14 +38,10 @@ function idsOf(value: unknown): string[] {
   return [];
 }
 
-function editorRules(): string[] {
-  return (process.env.REPORT_EDITORS || "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-}
+/** Autorisation FormSolution qui permet d'écrire dans les tables de données. */
+export const WRITE_AUTHORIZATION = "STUDIO_DATASOURCE_EDIT";
 
-function toUser(data: Record<string, unknown>, local: boolean): CurrentUser | null {
+function toUser(data: Record<string, unknown>): CurrentUser | null {
   const account = data.account as Record<string, unknown> | undefined;
   if (!account || typeof account !== "object") return null;
   // /rest/auth/me : account = { id (numérique), name (identifiant de connexion), fullName, email… }
@@ -61,9 +55,7 @@ function toUser(data: Record<string, unknown>, local: boolean): CurrentUser | nu
     ...idsOf(account.authorizations),
     ...idsOf(data.authorizations),
   ];
-  const rules = editorRules();
-  const mine = new Set([login, ...memberships].map((s) => s.toLowerCase()));
-  const canEdit = rules.includes("*") || rules.some((r) => mine.has(r)) || (local && rules.length === 0);
+  const canEdit = memberships.some((m) => m.toUpperCase() === WRITE_AUTHORIZATION);
   return { login, name, memberships: [...new Set(memberships)], canEdit };
 }
 
@@ -71,8 +63,7 @@ function toUser(data: Record<string, unknown>, local: boolean): CurrentUser | nu
 export async function currentUser(req: NextRequest): Promise<CurrentUser | null> {
   const cookie = req.headers.get("cookie");
   if (!cookie) return null;
-  const local = isLocalHost(req.headers.get("host"));
-  const key = createHash("sha256").update(cookie).digest("hex") + (local ? ":l" : "");
+  const key = createHash("sha256").update(cookie).digest("hex");
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && now - hit.at < TTL_MS) return hit.user;
@@ -85,7 +76,7 @@ export async function currentUser(req: NextRequest): Promise<CurrentUser | null>
       cache: "no-store",
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
-    if (res.ok) user = toUser((await res.json()) as Record<string, unknown>, local);
+    if (res.ok) user = toUser((await res.json()) as Record<string, unknown>);
   } catch {
     return null; // FormSolution injoignable : pas d'écriture possible, pas de mise en cache
   }

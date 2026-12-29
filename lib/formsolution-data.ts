@@ -17,6 +17,12 @@
  * la table, calcule la nouvelle version, sauvegarde l'ancienne sur disque,
  * vide la table, réinsère, relit pour vérifier, et restaure la sauvegarde si
  * quelque chose échoue. Pas de transaction : réservé aux petites tables.
+ *
+ * Dates (DATETIME) : FormSolution n'accepte en écriture que
+ * « AAAA-MM-JJ HH:mm:ss » (avec un « T », l'heure est perdue) et relit
+ * « AAAA-MM-JJTHH:mm[:ss] », sans fuseau. Tout est ramené à la forme
+ * d'écriture dès la lecture (dateTimeOf), ce qui garde les comparaisons et
+ * les réinsertions justes. Les heures stockées par le Monitor sont en UTC.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -155,6 +161,35 @@ async function expectOk(res: Response, what: string): Promise<void> {
   throw new DataUpstreamError(`${what} : HTTP ${res.status}.`);
 }
 
+/* ───────── Dates ───────── */
+
+const DATETIME = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::(\d{2}))?(?:\.\d+)?$/;
+
+/** Valeur DATETIME lue ou à écrire → « AAAA-MM-JJ HH:mm:ss », ou null si illisible. */
+export function dateTimeOf(v: Value): string | null {
+  if (typeof v !== "string") return null;
+  const m = v.trim().match(DATETIME);
+  return m ? `${m[1]} ${m[2]}:${m[3] ?? "00"}` : null;
+}
+
+/** Instant → DATETIME FormSolution, en UTC. */
+export function utcDateTime(d = new Date()): string {
+  return d.toISOString().slice(0, 19).replace("T", " ");
+}
+
+/** DATETIME FormSolution (UTC) → ISO 8601, ou null. */
+export function isoOfDateTime(v: Value): string | null {
+  const dt = dateTimeOf(v);
+  return dt ? `${dt.replace(" ", "T")}Z` : null;
+}
+
+function normalize(columns: Column[], row: Row): Row {
+  for (const c of columns) {
+    if (c.type === "DATETIME" && row[c.name] !== null) row[c.name] = dateTimeOf(row[c.name]) ?? row[c.name];
+  }
+  return row;
+}
+
 /* ───────── Lecture, structure, écriture ───────── */
 
 /** Toute la table (refuse au-delà de `max` lignes plutôt que d'en perdre). */
@@ -168,7 +203,7 @@ export async function readTable(s: DataSession, table: string, max = MAX_REWRITE
   if (results.length > max) throw new DataUpstreamError(`${table} dépasse ${max} lignes : réécriture refusée.`);
   return {
     columns,
-    rows: results.map((values) => Object.fromEntries(columns.map((c, i) => [c.name, values[i] ?? null]))),
+    rows: results.map((values) => normalize(columns, Object.fromEntries(columns.map((c, i) => [c.name, values[i] ?? null])))),
   };
 }
 
@@ -192,7 +227,10 @@ async function clearTable(s: DataSession, table: string): Promise<void> {
 
 async function insertRows(s: DataSession, table: string, columns: Column[], rows: Row[]): Promise<void> {
   for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
-    const results = rows.slice(i, i + INSERT_CHUNK).map((r) => columns.map((c) => r[c.name] ?? null));
+    const results = rows.slice(i, i + INSERT_CHUNK).map((r) => {
+      const row = normalize(columns, { ...r });
+      return columns.map((c) => row[c.name] ?? null);
+    });
     await expectOk(await call(s, "POST", `/rest/execute/${tablePath(table)}`, { columns, results }), `Insertion dans ${table}`);
   }
 }
@@ -210,6 +248,8 @@ function checkValue(f: Field, v: Value): string | null {
       return typeof v === "number" && Number.isFinite(v) ? null : `${f.name} : nombre attendu (${String(v)})`;
     case "BOOLEAN":
       return typeof v === "boolean" ? null : `${f.name} : vrai/faux attendu`;
+    case "DATETIME":
+      return dateTimeOf(v) ? null : `${f.name} : date et heure « AAAA-MM-JJ HH:mm:ss » attendues (${String(v)})`;
     case "STRING":
       if (typeof v !== "string") return `${f.name} : texte attendu`;
       return f.size && v.length > f.size ? `${f.name} : ${f.size} caractères au plus` : null;
@@ -237,7 +277,7 @@ export function validateRows(fields: Field[], rows: Row[]): void {
 
 function sameRows(columns: Column[], a: Row[], b: Row[]): boolean {
   const canon = (rows: Row[]) =>
-    rows.map((r) => JSON.stringify(columns.map((c) => r[c.name] ?? null))).sort();
+    rows.map((r) => JSON.stringify(columns.map((c) => normalize(columns, { ...r })[c.name] ?? null))).sort();
   const x = canon(a);
   const y = canon(b);
   return x.length === y.length && x.every((v, i) => v === y[i]);
@@ -277,17 +317,20 @@ export class RewriteError extends Error {
 /**
  * Réécrit `table` avec `transform(lignes actuelles)`. `transform` peut lever
  * une erreur (contrôle de concurrence…) : rien n'est alors écrit.
+ * `rowDelta` : nombre de lignes ajoutées (> 0) ou retirées (< 0) attendu ;
+ * tout autre écart est refusé (garde-fou contre une table tronquée).
  */
 export async function rewriteTable(
   s: DataSession,
   table: string,
   transform: (rows: Row[]) => Row[],
   meta: Record<string, unknown> = {},
+  { rowDelta = 0 }: { rowDelta?: number } = {},
 ): Promise<RewriteResult> {
   const fields = await tableFields(s, table);
   const before = await readTable(s, table);
   const after = transform(before.rows.map((r) => ({ ...r })));
-  if (after.length !== before.rows.length) {
+  if (after.length !== before.rows.length + rowDelta) {
     throw new InvalidRows(`${table} : ${before.rows.length} lignes avant, ${after.length} après — réécriture refusée.`);
   }
   validateRows(fields, after);

@@ -2,8 +2,9 @@
 #
 #   docker compose up -d --build        (voir docker-compose.yml)
 #
-# La base SQLite (rapports enregistrés, plus tard la facturation) vit dans
-# /data : ce dossier DOIT être un volume persistant.
+# Les données (rapports, rapport journalier) sont dans les tables FormSolution.
+# /data ne garde que les sauvegardes faites avant chaque réécriture d'une
+# table (/data/sauvegardes) : ce dossier doit être un volume persistant.
 
 # ---------- build ----------
 FROM node:24-bookworm-slim AS build
