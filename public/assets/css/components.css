@@ -3004,3 +3004,51 @@ table[data-cols="alertes"] td.alert-actions { white-space: nowrap; }
 .fc-colpick[open] > summary { border-color: var(--primary); color: var(--primary); }
 .fc-colpick__panel { width: 300px; }
 .fc-lines__table td.fc-info { font-size: 12.5px; white-space: nowrap; }
+/* ───────── Modifier un dossier (dossier-edit.js) ───────── */
+.row-drawer__actions { display: flex; gap: 8px; margin-bottom: 12px; }
+.btn-refresh.de-primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.btn-refresh.de-primary:hover:not(:disabled) { background: var(--primary-dark, var(--primary)); color: #fff; }
+.btn-refresh:disabled { opacity: .5; cursor: not-allowed; }
+.de-modal .modal-body { display: flex; flex-direction: column; gap: 12px; }
+.de-modal .modal-footer { gap: 8px; }
+.de-count { margin-right: auto; font-size: 13px; color: var(--text-secondary); font-weight: 600; }
+.de-wait { display: flex; align-items: center; gap: 8px; padding: 24px 4px; color: var(--text-secondary); }
+.de-head { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.de-head__item { display: flex; flex-direction: column; font-size: 13px; }
+.de-head__label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.de-note { margin: 0; font-size: 12.5px; color: var(--text-secondary); }
+.de-alert { margin: 0; font-size: 13px; }
+.de-empty { margin: 0; font-size: 13px; color: var(--text-muted); }
+.de-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.de-toolbar .list-search { flex: 1 1 320px; margin: 0; }
+.de-groups { display: flex; flex-direction: column; gap: 10px; }
+.de-group { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.de-group > summary { cursor: pointer; padding: 8px 12px; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.de-group__hint { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+.de-group__count { margin-left: auto; font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.de-history > .data-table-wrap { max-height: 280px; margin: 0 12px 12px; }
+.de-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 14px; padding: 4px 12px 12px; }
+.de-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid transparent; }
+.de-field--changed { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 6%, transparent); }
+.de-field--copy { border-style: dashed; border-color: var(--border); }
+.de-field--invalid { border-color: var(--danger, #dc2626); }
+.de-field--locked .de-input { opacity: .6; }
+.de-field__label { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 13px; font-weight: 600; }
+.de-field__type { font-size: 11px; font-weight: 500; color: var(--text-muted); font-family: var(--font-mono); }
+.de-field__path { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.de-field .de-input { width: 100%; min-width: 0; }
+.de-input--num { font-family: var(--font-mono); text-align: right; }
+.de-input--memo { resize: vertical; }
+.de-field__notes { display: flex; flex-wrap: wrap; gap: 4px; }
+.de-field__notes:empty { display: none; }
+.de-tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); overflow-wrap: anywhere; }
+.de-tag--lock { color: var(--text-muted); }
+.de-tag--copy { border-color: var(--primary); color: var(--primary); }
+.de-tag--old { border-color: var(--warning, #d97706); color: var(--warning, #d97706); }
+.de-tag--err { border-color: var(--danger, #dc2626); color: var(--danger, #dc2626); font-weight: 600; }
+.de-recap td, .de-recap th { font-size: 12.5px; vertical-align: top; }
+.de-recap .de-path { font-family: var(--font-mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.de-recap .de-new { font-weight: 600; }
+.de-row--copy td { color: var(--text-secondary); }
+.de-res--echec td, .de-res--restauration_echec td { color: var(--danger, #dc2626); }
+.de-res--annulee td { color: var(--warning, #d97706); }

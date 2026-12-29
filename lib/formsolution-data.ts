@@ -131,10 +131,10 @@ async function fetchCsrf(s: DataSession): Promise<void> {
  * Appel au portail avec la session de l'utilisateur ; nouveau jeton CSRF une
  * fois si FormSolution le réclame. 401 → DataSessionExpired.
  */
-async function call(s: DataSession, method: string, pathAndQuery: string, body?: unknown): Promise<Response> {
+async function call(s: DataSession, method: string, pathAndQuery: string, body?: unknown, accept = "application/json"): Promise<Response> {
   if (method !== "GET" && !s.csrf) await fetchCsrf(s);
   for (let attempt = 0; ; attempt++) {
-    const headers: Record<string, string> = { Accept: "application/json", Cookie: s.cookie };
+    const headers: Record<string, string> = { Accept: accept, Cookie: s.cookie };
     if (method !== "GET") headers["X-CSRF-Token"] = s.csrf;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let res: Response;
@@ -161,7 +161,12 @@ async function call(s: DataSession, method: string, pathAndQuery: string, body?:
   }
 }
 
-async function expectOk(res: Response, what: string): Promise<void> {
+/** Appel au portail hors tables (dossiers, tâches) : même session, même CSRF, mêmes erreurs. */
+export function portalCall(s: DataSession, method: string, pathAndQuery: string, opts: { body?: unknown; accept?: string } = {}): Promise<Response> {
+  return call(s, method, pathAndQuery, opts.body, opts.accept);
+}
+
+export async function expectOk(res: Response, what: string): Promise<void> {
   if (res.ok) return;
   if (res.status === 403) throw new DataForbidden(what.charAt(0).toLowerCase() + what.slice(1));
   let detail = "";

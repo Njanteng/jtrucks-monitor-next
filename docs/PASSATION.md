@@ -142,6 +142,22 @@ classeur de l'analyste n'était qu'un exemple.
     lignes passent par `updateRows` : suppression ciblée puis insertion,
     ancienne version remise en cas d'échec.
   - Pas de QR code sur le PDF (le module en avait un).
+- **Modifier un dossier depuis le Monitor** (29/12/2026, branche
+  `modification-dossiers`) : bouton « Modifier le dossier » du panneau de
+  détail d'une ligne (toute vue dont les lignes ont un `uuid`).
+  - Tâche planifiée FormSolution `set_value_parametrable` (action SetValue,
+    créée par l'utilisateur), un appel par champ :
+    `POST /portal/rest/task/set_value_parametrable/execute?file_name=<n°>&path=A|B|c&value=..&type=..`
+    avec le jeton CSRF. `type` devient l'attribut `class` du champ : le
+    Monitor renvoie la classe lue dans le datastore (sinon `class="integer"`).
+  - La tâche ne change ni l'étape ni `lastUpdate` : après une modification le
+    Monitor vide ses caches de vues (`invalidateViewCaches`) et recharge tout.
+  - Copie `FS|JTrucks…` (lue par les vues) modifiée avec le champ ; contrôle
+    de l'ancienne valeur (conflit si le dossier a changé), relecture, remise
+    des anciennes valeurs en cas d'échec ; journal
+    `jtrucks_modifications_dossiers` (créée sur gm et citizen).
+  - Dossiers terminés et non archivés ; droit `MANAGE_TASK_EDIT` ; aucun
+    recalcul (les champs numériques voisins sont signalés).
 - Le panneau figé « Rapport de consommation » de l'onglet Carburation a été
   retiré.
 

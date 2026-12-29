@@ -433,7 +433,7 @@ const ColumnManager = (() => {
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Fermer"></button>
       </div>
-      <div class="offcanvas-body"><dl class="row-drawer__list"></dl><div class="row-drawer__details"></div></div>`;
+      <div class="offcanvas-body"><div class="row-drawer__actions" hidden></div><dl class="row-drawer__list"></dl><div class="row-drawer__details"></div></div>`;
     // Fiche : champs de la ligne + sous-tableaux, dans le format choisi.
     const FICHE_EXPORTS = { csv: exportFicheCsv, xlsx: exportFicheXlsx, pdf: exportFichePdf, docx: exportFicheDocx };
     drawerEl.addEventListener("click", (e) => {
@@ -464,6 +464,11 @@ const ColumnManager = (() => {
       main.map(item).join("") +
       (extra.length ? `<div class="row-drawer__sep" role="separator">Autres informations</div>` + extra.map(item).join("") : "");
     renderDrawerDetails(tr);
+    // Dossier FormSolution (ligne avec uuid) : « Modifier le dossier » (dossier-edit.js, droit MANAGE_TASK_EDIT).
+    if (typeof mountDossierEditButton === "function") {
+      const rows = tr.parentElement && tr.parentElement.__rows;
+      mountDossierEditButton(drawerEl, rows && rows[Number(tr.dataset.rowIdx)], title, () => drawerInstance.hide());
+    }
     drawerEl.classList.toggle("offcanvas-bottom", isPhone());
     drawerEl.classList.toggle("offcanvas-end", !isPhone());
     drawerInstance.show();
