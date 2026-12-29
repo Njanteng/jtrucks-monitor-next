@@ -1259,6 +1259,28 @@
             <div class="panel__body"><div class="kpi-grid kpi-grid--3" id="kpi-carburation-cuves" data-skel-count="3" data-skel-variant="hint"></div></div>
           </div>
 
+          <!-- ════ RAPPORT JOURNALIER DE CONSOMMATION (rapport-journalier.js) ════ -->
+          <div class="panel" id="panel-rapport-journalier">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">RAPPORT JOURNALIER DE CONSOMMATION</div>
+                <div class="panel__subtitle" id="rj-info">Cuves et pompes depuis la dernière clôture</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-rj-refresh" title="Relire les cuves et les pompes">
+                  <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Actualiser
+                </button>
+                <button type="button" class="btn-refresh" id="btn-rj-apercu">
+                  <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Aperçu PDF
+                </button>
+                <button type="button" class="btn-refresh rj-btn-danger" id="btn-rj-cloturer" disabled>
+                  <i class="bi bi-lock" aria-hidden="true"></i> Clôturer la journée
+                </button>
+              </div>
+            </div>
+            <div class="panel__body" id="rj-body"></div>
+          </div>
+
 
           <!-- <div class="row g-3">
             <div class="col-lg-6">

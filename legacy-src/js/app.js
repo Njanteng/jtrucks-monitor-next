@@ -10,6 +10,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initStats();
   initReports();
   initApps();
+  initRapportJournalier();
   initExploitation();
   initModals();
   initLoadingUI();

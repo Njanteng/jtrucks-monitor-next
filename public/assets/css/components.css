@@ -2903,3 +2903,40 @@ table[data-cols="alertes"] td.alert-actions { white-space: nowrap; }
 .report-total { font-size: .85rem; }
 .report-total__label { color: var(--text-muted); }
 .report-total strong { font-variant-numeric: tabular-nums; }
+/* ════ Rapport journalier de consommation (rapport-journalier.js) ════ */
+.rj-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; font-size: 13px; }
+.rj-toolbar label { font-weight: 600; }
+.rj-section { margin-bottom: 16px; }
+.rj-section__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.rj-section__title { display: block; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); margin-bottom: 8px; }
+.rj-section__head .rj-section__title { margin-bottom: 0; }
+.rj-input { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px 8px; font-size: 13px; background: var(--surface); color: var(--text-primary); }
+.rj-input:focus { outline: 2px solid var(--primary-light); border-color: var(--primary); }
+.data-table td.cell-num .rj-input { width: 100%; max-width: 120px; text-align: right; font-family: var(--font-mono); }
+.rj-input--date { font-family: var(--font-mono); }
+.rj-input--text { width: 100%; min-width: 160px; }
+.rj-input--select { min-width: 140px; }
+.rj-textarea { width: 100%; resize: vertical; font-family: var(--font-body); }
+.rj-grid th[scope="row"] { font-weight: 600; white-space: nowrap; color: var(--text-primary); background: var(--neutral-light); }
+.rj-grid th[scope="row"].rj-sub { font-weight: 500; color: var(--text-secondary); padding-left: 22px; }
+.rj-grid td.rj-na, .data-table td.rj-na { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--neutral-light) 6px 8px); }
+.rj-grid .rj-total { font-weight: 700; }
+.rj-grid .rj-text { font-size: 12px; color: var(--text-secondary); max-width: 14rem; }
+.rj-grid .rj-neg { color: var(--danger); }
+.data-table.rj-grid td:not(.cell-num) { max-width: 14rem; }
+.rj-na-text { color: var(--text-muted); }
+.rj-hint { color: var(--text-muted); font-size: 12.5px; margin: 0; }
+.rj-msg { border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 10px; font-size: 13px; }
+.rj-msg ul { margin: 4px 0 0; padding-left: 18px; }
+.rj-msg--error { background: var(--danger-light); color: var(--dark); }
+.rj-msg--warning { background: var(--warning-light); color: #7a4b00; }
+.rj-msg-inline { color: var(--danger); font-size: 12.5px; }
+.rj-btn-icon { height: 30px; padding: 0 9px; }
+.btn-refresh.rj-btn-danger { border-color: var(--danger); color: var(--danger); }
+.btn-refresh.rj-btn-danger:hover:not(:disabled) { background: var(--danger-light); border-color: var(--danger); color: var(--danger); }
+.btn-refresh:disabled { opacity: .5; cursor: not-allowed; }
+.rj-confirm { border: 1px solid var(--danger); background: var(--danger-light); border-radius: var(--radius-md); padding: 14px 16px; }
+.rj-confirm__title { font-weight: 700; margin-bottom: 4px; color: var(--dark); }
+.rj-confirm p { margin: 0 0 10px; font-size: 13px; color: var(--text-primary); }
+.rj-confirm__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rj-spin { display: inline-block; animation: spin .7s linear infinite; }

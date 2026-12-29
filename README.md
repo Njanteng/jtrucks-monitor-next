@@ -24,6 +24,9 @@ sur Vercel (disque éphémère).
    - `REPORT_EDITORS` — groupes / comptes FormSolution autorisés à créer et
      modifier les rapports partagés (ex. `SRV_LOGISTIQUE,SRV_COMPTABILITE`)
    - `FORMSOLUTION_HOST` — optionnel (défaut `gm.guichet.africa`)
+   - `FORMSOLUTION_DATA_HOST`, `FORMSOLUTION_DATA_USER`, `FORMSOLUTION_DATA_PASSWORD` —
+     compte de service (droit `STUDIO_DATASOURCE_EDIT`) du rapport journalier carburant
+   - `CARBURATION_CLOTURE_USERS` — comptes autorisés à clôturer la journée carburant
 3. `docker compose up -d --build`
 4. Sauvegarde quotidienne de la base : `deploy/backup-db.sh` dans la crontab
    (copie à chaud, 30 jours conservés dans `backups/`).
@@ -42,6 +45,7 @@ démarrage — `lib/db.ts`).
 | `app/global-not-found.tsx` | **Page 404** de toute adresse inconnue (statut HTTP 404, mode sombre, bouton « Retour au tableau de bord » si connecté, sinon « Retour à la connexion ») |
 | `lib/db.ts` | Base SQLite du Monitor (`node:sqlite`, fichier `${DATA_DIR}/monitor.db`), migrations versionnées |
 | `app/api/reports` | Rapports enregistrés : lecture pour tout compte connecté, écriture pour `REPORT_EDITORS` (`lib/auth.ts` vérifie la session auprès de FormSolution) |
+| `app/api/carburation/rapport-journalier` | Rapport journalier carburant : GET lit `reservoirs_carburant` et `voies_consommation_carburant`, POST clôture la journée (`lib/rapport-journalier.ts`, réécriture sûre des tables par `lib/formsolution-data.ts`, sauvegardes dans `${DATA_DIR}/sauvegardes`) |
 | `app/api/[...path]` | Proxy FormSolution **GET en liste blanche** (`rest/view/*/query`, `rest/auth/me`) |
 | `legacy/*.html` | Markup d'origine des pages |
 | `legacy-src/js/*` | Scripts d'origine du dashboard ; `scripts/build-legacy.mjs` les concatène et les minifie (hash) dans `public/assets/dist` |
