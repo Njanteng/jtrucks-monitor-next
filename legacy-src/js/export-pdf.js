@@ -106,7 +106,10 @@ async function applyPdfPageTemplate(doc, orientation) {
   // L'image est posée AVANT le contenu de la page, qui est donc toujours
   // dessiné au-dessus.
   const drawBackground = () => {
-    if (bg) doc.addImage(bg, template.format, 0, 0, pageWidth, pageHeight);
+    // Compression « FAST » : sans elle, jsPDF intègre le PNG portrait
+    // décompressé (≈ 26 Mo par PDF au lieu de ≈ 0,2 Mo). L'alias fait
+    // réutiliser la même image sur chaque page.
+    if (bg) doc.addImage(bg, template.format, 0, 0, pageWidth, pageHeight, `fond-${orientation}`, "FAST");
   };
   drawBackground();
   doc.internal.events.subscribe("addPage", drawBackground);

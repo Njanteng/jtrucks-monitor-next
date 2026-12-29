@@ -94,14 +94,16 @@ export async function lireEtat(s: DataSession): Promise<Etat> {
 
 /* ───────── Corps de la clôture ───────── */
 
-export type Reception = { date: string; fournisseur: string; reservoir: string; quantite: number };
+/** Une seule réception par jour, datée du jour du rapport : un fournisseur, une quantité par réservoir. */
+export type Reception = { date: string; fournisseur: string; quantites: Record<string, number> };
 export type ClotureInput = {
   date: string;
   /** (9) Quantité relevée en litres, par réservoir Interne. */
   litres: Record<string, number>;
   /** (8) Jauge en cm (cuves) — conservée dans la sauvegarde seulement. */
   jauges: Record<string, number | null>;
-  receptions: Reception[];
+  /** (7) null quand rien n'a été reçu. */
+  reception: Reception | null;
   observations: string;
   /** État lu au moment de l'aperçu (contrôle de concurrence). */
   etat: Etat;
@@ -156,22 +158,22 @@ export function parseCloture(body: unknown): ClotureInput {
     else throw new InvalidCloture(`Jauge (8) de ${id} : nombre de centimètres attendu`);
   }
 
-  if (b.receptions !== undefined && !Array.isArray(b.receptions)) throw new InvalidCloture("réceptions : liste attendue");
-  const receptions = ((b.receptions as unknown[]) || []).slice(0, 50).map((x, i) => {
-    const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
-    const what = `Réception ${i + 1}`;
-    if (typeof r.date !== "string" || !DAY.test(r.date)) throw new InvalidCloture(`${what} : date invalide`);
-    const reservoir = text(r.reservoir, 50, `${what} : réservoir`);
-    if (!ids.has(reservoir)) throw new InvalidCloture(`${what} : réservoir inconnu`);
-    return {
-      date: r.date,
-      fournisseur: text(r.fournisseur, 120, `${what} : fournisseur`),
-      reservoir,
-      quantite: litresOf(r.quantite, `${what} : quantité`),
-    };
-  });
+  let reception: Reception | null = null;
+  if (b.reception !== undefined && b.reception !== null) {
+    if (typeof b.reception !== "object" || Array.isArray(b.reception)) throw new InvalidCloture("réception : objet attendu");
+    const r = b.reception as Record<string, unknown>;
+    const raw = (r.quantites && typeof r.quantites === "object" ? r.quantites : {}) as Record<string, unknown>;
+    for (const id of Object.keys(raw)) if (!ids.has(id)) throw new InvalidCloture(`Réception : réservoir inconnu (${id})`);
+    const quantites: Record<string, number> = {};
+    for (const id of ids) {
+      const v = raw[id];
+      quantites[id] = v === undefined || v === null || v === "" ? 0 : litresOf(v, `Réception (7) de ${id}`);
+    }
+    const fournisseur = text(r.fournisseur, 120, "Réception : fournisseur");
+    if (fournisseur || Object.values(quantites).some((q) => q > 0)) reception = { date: b.date, fournisseur, quantites };
+  }
 
-  return { date: b.date, litres, jauges, receptions, observations: text(b.observations, 2000, "Observations"), etat };
+  return { date: b.date, litres, jauges, reception, observations: text(b.observations, 2000, "Observations"), etat };
 }
 
 /* ───────── Clôture ───────── */

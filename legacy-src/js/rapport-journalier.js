@@ -10,7 +10,8 @@
  *   (3) Qté ordonnée consommée = qte_ordonnee_consommee
  *   (4) Qté consommée (vanne)  = vanne
  *   index A/C (début)          = compteur_precedent, B/D (fin) = compteur_courant
- * Saisi : (7) réceptions (plusieurs par jour), (8) jauge en cm, (9) litres.
+ * Saisi : (7) réception (une seule par jour : un fournisseur, des litres par
+ *         réservoir), (8) jauge en cm, (9) litres.
  * Calculé :
  *   (1)  Stock théorique  = (2) + (7) − (3) − (4)
  *   (5)  Conso index      = (B) − (A) + (D) − (C)   (total seulement :
@@ -38,7 +39,7 @@ const RapportJournalierState = {
   date: "",
   jauges: {}, // id → texte saisi
   litres: {}, // id → texte saisi
-  receptions: [], // { date, fournisseur, reservoir, quantite (texte) }
+  reception: { fournisseur: "", quantites: {} }, // une seule par jour ; quantites : id → texte saisi
   observations: ""
 };
 
@@ -59,6 +60,21 @@ function rjParse(text) {
 function rjFmt(n, digits = 0) {
   if (n === null || n === undefined || Number.isNaN(n)) return "—";
   return formatNumber(n, digits);
+}
+
+/** Décimales affichées : jauges en cm et écarts avec une décimale, comme l'ancien rapport. */
+const RJ_DIGITS = { jauge: 1, ecartTheo: 1, ecartPompiste: 1 };
+
+function rjFmtKey(key, n) {
+  return rjFmt(n, RJ_DIGITS[key] || 0);
+}
+
+/** Libellés de colonne du PDF, comme l'ancien rapport : « Cuve 20M3 », « Autres ». */
+function rjPdfReservoirLabel(id) {
+  const m = String(id).toUpperCase().match(/^CUVE\s*(\d+)\s*M3$/);
+  if (m) return `Cuve ${m[1]}M3`;
+  if (/^FUTS?$/i.test(id)) return "Autres";
+  return String(id);
 }
 
 function rjReservoirLabel(id) {
@@ -98,7 +114,7 @@ function rjEl(tag, attrs = {}, children = []) {
 
 /**
  * Rapport complet à partir de l'état des tables et des saisies.
- * @returns {{ date, colonnes, total, pompes, consoIndex, ecartPompiste, receptions, erreurs, alertes }}
+ * @returns {{ date, colonnes, total, pompes, consoIndex, ecartPompiste, reception, erreurs, alertes }}
  */
 function computeRapportJournalier(etat = RapportJournalierState.etat, s = RapportJournalierState) {
   const erreurs = [];
@@ -106,17 +122,17 @@ function computeRapportJournalier(etat = RapportJournalierState.etat, s = Rappor
   const reservoirs = (etat && etat.reservoirs) || [];
   const pompesEtat = (etat && etat.pompes) || [];
 
-  const receptions = s.receptions.map((r) => ({ ...r, litres: rjParse(r.quantite) }));
-  receptions.forEach((r, i) => {
-    if (r.litres === null || r.litres <= 0 || !Number.isInteger(r.litres)) erreurs.push(`Réception ${i + 1} : quantité en litres entiers attendue.`);
-    if (!r.reservoir) erreurs.push(`Réception ${i + 1} : choisissez le réservoir.`);
-    if (!r.date) erreurs.push(`Réception ${i + 1} : date manquante.`);
-    if (!String(r.fournisseur || "").trim()) alertes.push(`Réception ${i + 1} : fournisseur non renseigné.`);
-  });
+  const rec = s.reception || { fournisseur: "", quantites: {} };
+  const fournisseur = String(rec.fournisseur || "").trim();
 
   const colonnes = reservoirs.map((res) => {
-    const recs = receptions.filter((r) => r.reservoir === res.id);
-    const reception = recs.reduce((sum, r) => sum + (r.litres || 0), 0);
+    const label = rjReservoirLabel(res.id);
+    const recText = String(rec.quantites[res.id] ?? "").trim();
+    const recParsed = rjParse(recText);
+    if (recText && (recParsed === null || !Number.isInteger(recParsed) || recParsed < 0)) {
+      erreurs.push(`${label} : la réception (7) doit être un nombre entier de litres.`);
+    }
+    const reception = recParsed !== null && Number.isInteger(recParsed) && recParsed > 0 ? recParsed : 0;
     const ouverture = res.stock_fermeture;
     const ordonnee = res.qte_ordonnee_consommee ?? 0;
     const vanne = res.vanne ?? 0;
@@ -125,7 +141,6 @@ function computeRapportJournalier(etat = RapportJournalierState.etat, s = Rappor
     const theorique = ouverture === null ? null : ouverture + reception - ordonnee - vanne;
     const fermeture = quantite;
     const ecartTheo = fermeture === null || ouverture === null ? null : fermeture + ordonnee + vanne - ouverture - reception;
-    const label = rjReservoirLabel(res.id);
 
     if (quantite === null) erreurs.push(`${label} : saisissez la quantité relevée (9) en litres.`);
     else if (!Number.isInteger(quantite) || quantite < 0) erreurs.push(`${label} : la quantité (9) doit être un nombre entier de litres.`);
@@ -147,10 +162,7 @@ function computeRapportJournalier(etat = RapportJournalierState.etat, s = Rappor
       ouverture,
       ordonnee,
       vanne,
-      receptionDates: [...new Set(recs.map((r) => rapportFrDate(r.date)).filter(Boolean))].join(" / "),
-      receptionFournisseurs: [...new Set(recs.map((r) => String(r.fournisseur || "").trim()).filter(Boolean))].join(" / "),
-      reception: recs.length ? reception : null,
-      receptionValue: reception,
+      reception,
       jauge,
       quantite,
       fermeture,
@@ -179,11 +191,16 @@ function computeRapportJournalier(etat = RapportJournalierState.etat, s = Rappor
     ouverture: sum("ouverture"),
     ordonnee: ordonneeTotal,
     vanne: sum("vanne"),
-    reception: receptions.length ? sum("receptionValue") : null,
+    reception: sum("reception"),
+    jauge: colonnes.some((c) => c.jauge !== null) ? colonnes.reduce((a, c) => a + (c.jauge || 0), 0) : null,
     quantite: sum("quantite"),
     fermeture: sum("fermeture"),
     ecartTheo: sum("ecartTheo")
   };
+
+  const recue = colonnes.some((c) => c.reception > 0);
+  if (recue && !fournisseur) alertes.push("Réception (7) : fournisseur non renseigné.");
+  if (!recue && fournisseur) alertes.push("Réception (7) : fournisseur saisi sans quantité reçue.");
 
   if (!s.date) erreurs.push("Choisissez la date du rapport.");
   const last = RapportJournalierState.derniereCloture;
@@ -199,7 +216,7 @@ function computeRapportJournalier(etat = RapportJournalierState.etat, s = Rappor
     pompes,
     consoIndex,
     ecartPompiste: ordonneeTotal === null || consoIndex === null ? null : ordonneeTotal - consoIndex,
-    receptions,
+    reception: { recue, date: recue ? s.date : "", fournisseur },
     observations: s.observations,
     erreurs,
     alertes
@@ -277,11 +294,11 @@ function rjRefreshComputed() {
     const [key, col] = cell.dataset.rj.split(":");
     const src = col === "total" ? r.total : r.colonnes.find((c) => c.id === col);
     if (!src) return;
-    cell.textContent = rjFmt(src[key]);
+    cell.textContent = rjFmtKey(key, src[key]);
     cell.classList.toggle("rj-neg", typeof src[key] === "number" && src[key] < 0);
   });
   const ep = document.getElementById("rj-ecart-pompiste");
-  if (ep) ep.textContent = rjFmt(r.ecartPompiste);
+  if (ep) ep.textContent = rjFmtKey("ecartPompiste", r.ecartPompiste);
   rjRenderMessages(r);
 }
 
@@ -310,11 +327,36 @@ function rjRenderGrid(r) {
   const computedRow = (label, key, { totalOnly = false } = {}) =>
     rjEl("tr", {}, [
       rjEl("th", { scope: "row", text: label }),
-      ...cols.map((c) => (totalOnly ? rjEl("td", { class: "cell-num rj-na", text: "" }) : rjEl("td", { class: `cell-num${c[key] < 0 ? " rj-neg" : ""}`, "data-rj": `${key}:${c.id}`, text: rjFmt(c[key]) }))),
-      rjEl("td", { class: `cell-num rj-total${r.total[key] < 0 ? " rj-neg" : ""}`, "data-rj": `${key}:total`, text: rjFmt(r.total[key]) })
+      ...cols.map((c) => (totalOnly ? rjEl("td", { class: "cell-num rj-na", text: "" }) : rjEl("td", { class: `cell-num${c[key] < 0 ? " rj-neg" : ""}`, "data-rj": `${key}:${c.id}`, text: rjFmtKey(key, c[key]) }))),
+      rjEl("td", { class: `cell-num rj-total${r.total[key] < 0 ? " rj-neg" : ""}`, "data-rj": `${key}:total`, text: rjFmtKey(key, r.total[key]) })
     ]);
-  const textRow = (label, key) =>
-    rjEl("tr", {}, [rjEl("th", { scope: "row", text: label }), ...cols.map((c) => rjEl("td", { class: "rj-text", text: c[key] || "" })), rjEl("td", { class: "rj-na", text: "" })]);
+  const rec = s.reception;
+  const fournisseurRow = rjEl("tr", {}, [
+    rjEl("th", { scope: "row", text: "Réception (7) — fournisseur" }),
+    rjEl("td", { colspan: cols.length }, rjEl("input", {
+      type: "text",
+      class: "rj-input rj-input--text",
+      value: rec.fournisseur,
+      maxlength: 120,
+      placeholder: "Fournisseur (une réception par jour)",
+      "aria-label": "Fournisseur de la réception du jour",
+      oninput: (e) => {
+        rec.fournisseur = e.target.value;
+        rjRefreshComputed();
+      }
+    })),
+    rjEl("td", { class: "rj-na", text: "" })
+  ]);
+  const receptionRow = rjEl("tr", {}, [
+    rjEl("th", { scope: "row", text: "Réception (7) — quantité (L)" }),
+    ...cols.map((c) =>
+      rjEl("td", { class: "cell-num" }, rjNumInput(rec.quantites[c.id], (v) => {
+        rec.quantites[c.id] = v;
+        rjRefreshComputed();
+      }, { inputmode: "numeric", placeholder: "0", "aria-label": `Litres reçus — ${c.label}` }))
+    ),
+    rjEl("td", { class: "cell-num rj-total", "data-rj": "reception:total", text: rjFmt(r.total.reception) })
+  ]);
 
   const pompeRows = r.pompes.map((p, i) =>
     rjEl("tr", {}, [
@@ -338,7 +380,7 @@ function rjRenderGrid(r) {
           : rjEl("span", { class: "rj-na-text", text: "—" })
       )
     ),
-    rjEl("td", { class: "rj-na", text: "" })
+    rjEl("td", { class: "cell-num rj-total", "data-rj": "jauge:total", text: rjFmtKey("jauge", r.total.jauge) })
   ]);
   const litresRow = rjEl("tr", {}, [
     rjEl("th", { scope: "row", text: "Quantité (L) (9)" }),
@@ -364,15 +406,14 @@ function rjRenderGrid(r) {
     rjEl("tr", {}, [
       rjEl("th", { scope: "row", text: "Écart pompiste (6) = (3) − (5)" }),
       ...cols.map(() => rjEl("td", { class: "rj-na", text: "" })),
-      rjEl("td", { class: "cell-num rj-total", id: "rj-ecart-pompiste", text: rjFmt(r.ecartPompiste) })
+      rjEl("td", { class: "cell-num rj-total", id: "rj-ecart-pompiste", text: rjFmtKey("ecartPompiste", r.ecartPompiste) })
     ]),
-    textRow("Réception (7) — date", "receptionDates"),
-    textRow("Réception (7) — fournisseur", "receptionFournisseurs"),
-    computedRow("Réception (7) — quantité", "reception"),
+    fournisseurRow,
+    receptionRow,
     jaugeRow,
     litresRow,
     computedRow("Stock de fermeture (10)", "fermeture"),
-    computedRow("Écart théo (11) = (10)+(3)+(4)−(2)−(7)", "ecartTheo")
+    computedRow("Écart théorique (11) = (10) + (3) + (4) − (2) − (7)", "ecartTheo")
   ]);
   return rjEl("div", { class: "data-table-wrap" }, rjEl("table", { class: "data-table rj-grid" }, [rjEl("thead", {}, head), body]));
 }
@@ -392,45 +433,6 @@ function rjRenderPompes(r) {
     rjEl("thead", {}, rjEl("tr", {}, [rjEl("th", { text: "Pompe" }), rjEl("th", { class: "cell-num", text: "Index début" }), rjEl("th", { class: "cell-num", text: "Index fin" }), rjEl("th", { class: "cell-num", text: "Litres au compteur" })])),
     rjEl("tbody", {}, rows.length ? rows : rjEl("tr", {}, rjEl("td", { colspan: 4, text: "Aucune pompe dans la table voies_consommation_carburant." })))
   ]));
-}
-
-function rjRenderReceptions() {
-  const s = RapportJournalierState;
-  const ids = ((s.etat && s.etat.reservoirs) || []).map((r) => r.id);
-  const rows = s.receptions.map((rec, i) =>
-    rjEl("tr", {}, [
-      rjEl("td", {}, rjEl("input", { type: "date", class: "rj-input rj-input--date", value: rec.date, "aria-label": `Date de la réception ${i + 1}`, oninput: (e) => { rec.date = e.target.value; rjRefreshAll(); } })),
-      rjEl("td", {}, rjEl("input", { type: "text", class: "rj-input rj-input--text", value: rec.fournisseur, maxlength: 120, placeholder: "Fournisseur", "aria-label": `Fournisseur de la réception ${i + 1}`, oninput: (e) => { rec.fournisseur = e.target.value; rjRefreshAll(); } })),
-      rjEl("td", {}, rjEl("select", { class: "rj-input rj-input--select", "aria-label": `Réservoir de la réception ${i + 1}`, onchange: (e) => { rec.reservoir = e.target.value; rjRefreshAll(); } }, [
-        rjEl("option", { value: "", text: "Réservoir…" }),
-        ...ids.map((id) => rjEl("option", { value: id, selected: rec.reservoir === id, text: rjReservoirLabel(id) }))
-      ])),
-      rjEl("td", { class: "cell-num" }, rjNumInput(rec.quantite, (v) => { rec.quantite = v; rjRefreshAll(); }, { inputmode: "numeric", placeholder: "Litres", "aria-label": `Quantité de la réception ${i + 1}` })),
-      rjEl("td", {}, rjEl("button", { type: "button", class: "btn-refresh rj-btn-icon", title: "Retirer cette réception", "aria-label": `Retirer la réception ${i + 1}`, onclick: () => { s.receptions.splice(i, 1); renderRapportJournalier(); } }, rjEl("i", { class: "bi bi-x-lg", "aria-hidden": "true" })))
-    ])
-  );
-  return rjEl("div", { class: "rj-section" }, [
-    rjEl("div", { class: "rj-section__head" }, [
-      rjEl("div", { class: "rj-section__title", text: "Réceptions de carburant (7)" }),
-      rjEl("button", { type: "button", class: "btn-refresh", onclick: () => { s.receptions.push({ date: s.date || rjToday(), fournisseur: "", reservoir: "", quantite: "" }); renderRapportJournalier(); } }, [rjEl("i", { class: "bi bi-plus-lg", "aria-hidden": "true" }), " Ajouter une réception"])
-    ]),
-    rows.length
-      ? rjEl("div", { class: "data-table-wrap" }, rjEl("table", { class: "data-table rj-receptions" }, [
-          rjEl("thead", {}, rjEl("tr", {}, [rjEl("th", { text: "Date" }), rjEl("th", { text: "Fournisseur" }), rjEl("th", { text: "Réservoir" }), rjEl("th", { class: "cell-num", text: "Quantité (L)" }), rjEl("th", { text: "" })])),
-          rjEl("tbody", {}, rows)
-        ]))
-      : rjEl("p", { class: "rj-hint", text: "Aucune réception pour cette journée." })
-  ]);
-}
-
-/** Recalcul complet quand une réception change (les colonnes Réception bougent). */
-function rjRefreshAll() {
-  const r = computeRapportJournalier();
-  // Les lignes date / fournisseur de réception changent aussi : on redessine
-  // la grille seule (les champs de réception, hors grille, gardent le focus).
-  const gridBox = document.getElementById("rj-grid-box");
-  if (gridBox) gridBox.replaceChildren(rjRenderGrid(r));
-  rjRenderMessages(r);
 }
 
 function rjRenderConfirm(r) {
@@ -490,7 +492,6 @@ function renderRapportJournalier() {
     ]),
     rjEl("div", { class: "rj-section" }, [rjEl("div", { class: "rj-section__title", text: "Index des pompes" }), rjRenderPompes(r)]),
     rjEl("div", { class: "rj-section" }, [rjEl("div", { class: "rj-section__title", text: "Consommation et stocks" }), rjEl("div", { id: "rj-grid-box" }, rjRenderGrid(r))]),
-    rjRenderReceptions(),
     rjEl("div", { class: "rj-section" }, [
       rjEl("label", { class: "rj-section__title", for: "rj-observations", text: "Observations" }),
       rjEl("textarea", { id: "rj-observations", class: "rj-input rj-textarea", rows: 3, maxlength: 2000, oninput: (e) => { s.observations = e.target.value; } }, s.observations)
@@ -533,7 +534,9 @@ async function rjConfirmCloture() {
       date: rapport.date,
       litres,
       jauges,
-      receptions: rapport.receptions.map((r) => ({ date: r.date, fournisseur: String(r.fournisseur || "").trim(), reservoir: r.reservoir, quantite: r.litres })),
+      reception: rapport.reception.recue
+        ? { fournisseur: rapport.reception.fournisseur, quantites: Object.fromEntries(rapport.colonnes.map((c) => [c.id, c.reception])) }
+        : null,
       observations: rapport.observations,
       etat: s.etat
     });
@@ -543,7 +546,7 @@ async function rjConfirmCloture() {
     await generateRapportJournalierPdf(rapport, { final: true });
     s.jauges = {};
     s.litres = {};
-    s.receptions = [];
+    s.reception = { fournisseur: "", quantites: {} };
     s.observations = "";
     s.date = rjToday();
   } catch (e) {
@@ -555,121 +558,155 @@ async function rjConfirmCloture() {
   }
 }
 
-/* ───────── PDF (même grille que le formulaire papier) ───────── */
+/* ───────── PDF (mise en page de l'ancien rapport de la démarche) ───────── */
 
+/**
+ * A4 portrait sur le papier à en-tête, en sections empilées comme l'ancien
+ * « Rapport journalier de carburation » : Pompes, Statistiques de la journée,
+ * Réception de carburant, Quantités mesurées dans les cuves, Écarts.
+ */
 async function generateRapportJournalierPdf(r = computeRapportJournalier(), { final = false } = {}) {
   if (!(await ensurePdfLibs())) return;
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
-  const margins = await applyPdfPageTemplate(doc, "landscape");
+  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const margins = await applyPdfPageTemplate(doc, "portrait");
   const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
   const usable = pageWidth - margins.left - margins.right;
   const t = (v) => cleanPdfCellText(v);
-  const n = (v) => t(rjFmt(v));
+  const n = (v, digits = 0) => (v === null || v === undefined || Number.isNaN(v) ? "" : t(formatNumber(v, digits)));
+  const cols = r.colonnes;
+  const bold = (content) => ({ content: t(content), styles: { fontStyle: "bold" } });
 
-  let y = margins.top;
-  doc.setFont(undefined, "bold");
-  doc.setFontSize(12);
-  doc.setTextColor(20, 40, 120);
-  doc.text(t(`RAPPORT JOURNALIER DE CONSOMMATION DE CARBURANT DU ${rapportFrDate(r.date)}`), margins.left, y);
-  if (!final) {
-    doc.setFontSize(9);
-    doc.setTextColor(200, 30, 60);
-    doc.text("APERÇU — journée non clôturée", pageWidth - margins.right, y, { align: "right" });
-  }
+  let y = margins.top - 6;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(19);
   doc.setTextColor(0);
+  doc.text(t(`Rapport journalier de carburation du ${rapportFrDate(r.date)}`), pageWidth / 2, y, { align: "center" });
+  if (!final) {
+    y += 13;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(200, 30, 60);
+    doc.text("APERÇU — journée non clôturée", pageWidth / 2, y, { align: "center" });
+    doc.setTextColor(0);
+  }
   y += 8;
 
-  const lineColor = [40, 60, 150];
-  const grid = {
-    theme: "grid",
-    styles: { fontSize: 7.5, cellPadding: 2.6, lineColor, lineWidth: 0.6, textColor: 20, overflow: "linebreak" },
-    headStyles: { fillColor: [232, 239, 253], textColor: [20, 40, 120], fontStyle: "bold", lineColor, lineWidth: 0.6 },
-    margin: { left: margins.left, right: margins.right, top: margins.top, bottom: margins.bottom }
+  const section = (title) => {
+    if (y + 60 > pageHeight - margins.bottom) {
+      doc.addPage();
+      y = margins.top;
+    }
+    doc.setFont("helvetica", "bolditalic");
+    doc.setFontSize(9.5);
+    doc.setTextColor(0);
+    doc.text(t(title), margins.left, y + 10);
+    y += 13;
+  };
+  const table = (head, body, columnStyles) => {
+    doc.autoTable({
+      startY: y,
+      theme: "plain",
+      head: [head],
+      body,
+      columnStyles,
+      tableWidth: usable,
+      margin: { left: margins.left, right: margins.right, top: margins.top, bottom: margins.bottom },
+      styles: {
+        font: "helvetica",
+        fontSize: 8.5,
+        textColor: 20,
+        cellPadding: { top: 4.4, bottom: 4.4, left: 3, right: 3 },
+        lineColor: [215, 215, 215],
+        lineWidth: { bottom: 0.6 },
+        fillColor: false,
+        valign: "middle",
+        overflow: "linebreak"
+      },
+      headStyles: { fillColor: [189, 189, 189], fontStyle: "normal", textColor: 20, lineWidth: 0 }
+    });
+    y = doc.lastAutoTable.finalY + 8;
   };
 
-  // Index des pompes : POMPE1 | INDEX DÉBUT (A) | INDEX FIN (B) | POMPE2 | (C) | (D)
-  const pompeCells = [];
-  r.pompes.forEach((p, i) => {
-    const a = String.fromCharCode(65 + i * 2);
-    const b = String.fromCharCode(66 + i * 2);
-    pompeCells.push(
-      { content: t(p.label.toUpperCase()), styles: { fontStyle: "bold" } },
-      t(`INDEX DÉBUT (${a}) : ${rjFmt(p.debut)}`),
-      t(`INDEX FIN (${b}) : ${rjFmt(p.fin)}`)
-    );
-  });
-  if (pompeCells.length) {
-    doc.autoTable({ ...grid, startY: y + 4, body: [pompeCells] });
-    y = doc.lastAutoTable.finalY;
+  // Pompes : deux pompes côte à côte, comme l'ancien rapport.
+  section("Pompes");
+  const pompeWidths = { 0: { cellWidth: usable * 0.3 }, 1: { cellWidth: usable * 0.2 }, 2: { cellWidth: usable * 0.3 }, 3: { cellWidth: usable * 0.2 } };
+  if (!r.pompes.length) {
+    table(["Données", "", "", ""], [[t("Aucune pompe dans la table voies_consommation_carburant."), "", "", ""]], pompeWidths);
+  }
+  for (let k = 0; k < r.pompes.length; k += 2) {
+    const pair = r.pompes.slice(k, k + 2);
+    const head = [];
+    const rows = [[], [], []];
+    pair.forEach((p, j) => {
+      const i = k + j;
+      const a = String.fromCharCode(65 + i * 2);
+      const b = String.fromCharCode(66 + i * 2);
+      head.push("Données", t(p.label));
+      rows[0].push(t(`Index début (${a})`), n(p.debut));
+      rows[1].push(t(`Index fin (${b})`), n(p.fin));
+      rows[2].push(t(`Consommation index P${i + 1}(${b}-${a})`), n(p.conso));
+    });
+    while (head.length < 4) {
+      head.push("");
+      rows.forEach((row) => row.push(""));
+    }
+    if (k + 2 >= r.pompes.length) rows.push([bold("Consommation index totale (5)"), n(r.consoIndex), "", ""]);
+    table(head, rows, pompeWidths);
   }
 
-  const cols = r.colonnes;
-  const labelWidth = 175;
-  const columnStyles = { 0: { cellWidth: labelWidth, fontStyle: "bold" } };
+  const labelWidth = usable * 0.4;
   const valueWidth = (usable - labelWidth) / (cols.length + 1);
-  for (let i = 1; i <= cols.length + 1; i++) columnStyles[i] = { cellWidth: valueWidth, halign: "right" };
+  const gridStyles = { 0: { cellWidth: labelWidth } };
+  for (let i = 1; i <= cols.length + 1; i++) gridStyles[i] = { cellWidth: valueWidth };
+  const gridHead = ["Données", ...cols.map((c) => t(rjPdfReservoirLabel(c.id))), "Total"];
+  const row = (label, key, digits = 0) => [t(label), ...cols.map((c) => n(c[key], digits)), n(r.total[key], digits)];
+  const spanRow = (label, text) => [t(label), { content: t(text), colSpan: cols.length }, ""];
 
-  const row = (label, key) => [t(label), ...cols.map((c) => n(c[key])), n(r.total[key])];
-  const totalOnly = (label, value) => [t(label), ...cols.map(() => ""), n(value)];
-  const textRow = (label, key) => [t(label), ...cols.map((c) => ({ content: t(c[key] || ""), styles: { halign: "left" } })), ""];
-  const body = [
-    row("STOCK THÉORIQUE (1)", "theorique"),
-    row("STOCK D'OUVERTURE (2)", "ouverture"),
-    row("QTÉ ORDONNÉE CONSOMMÉE (3)", "ordonnee"),
-    row("QTÉ CONSOMMÉE (VANNE) (4)", "vanne"),
-    ...r.pompes.map((p, i) => totalOnly(`CONSO INDEX (5) — P${i + 1} ${i === 0 ? "(B)-(A)" : i === 1 ? "(D)-(C)" : ""}`, p.conso)),
-    totalOnly("ÉCART POMPISTE (6) = (3)-(5)", r.ecartPompiste),
-    textRow("RÉCEPTION (7) — DATE", "receptionDates"),
-    textRow("RÉCEPTION (7) — FOURNISSEUR", "receptionFournisseurs"),
-    row("RÉCEPTION (7) — QUANTITÉ", "reception"),
-    [t("JAUGE (CM) (8)"), ...cols.map((c) => (c.hasJauge ? t(rjFmt(c.jauge, c.jauge !== null && !Number.isInteger(c.jauge) ? 1 : 0)) : "—")), ""],
-    row("QUANTITÉ (L) (9)", "quantite"),
-    row("STOCK DE FERMETURE (10)", "fermeture"),
-    row("ÉCART THÉO (11) = (10)+(3)+(4)-(2)-(7)", "ecartTheo")
-  ];
-  doc.autoTable({
-    ...grid,
-    startY: y + 6,
-    head: [[t("CUVE"), ...cols.map((c) => t(c.label.toUpperCase())), "TOTAL"]],
-    body,
-    columnStyles,
-    didParseCell: (data) => {
-      if (data.section === "head" && data.column.index > 0) data.cell.styles.halign = "right";
-      if (data.section === "body" && data.column.index === cols.length + 1) data.cell.styles.fontStyle = "bold";
-    }
-  });
-  y = doc.lastAutoTable.finalY;
+  section("Statistiques de la journée");
+  table(gridHead, [
+    row("Stock théorique (1)", "theorique"),
+    row("Stock d'ouverture (2)", "ouverture"),
+    row("Quantité ordonnée consommée (3)", "ordonnee"),
+    row("Quantité consommée vanne (4)", "vanne")
+  ], gridStyles);
 
-  doc.autoTable({
-    ...grid,
-    startY: y + 6,
-    head: [[{ content: "OBSERVATIONS", styles: { halign: "center" } }]],
-    body: [[{ content: t(r.observations || " "), styles: { minCellHeight: 34 } }]]
-  });
-  y = doc.lastAutoTable.finalY;
+  section("Réception de carburant");
+  table(gridHead, [
+    spanRow("Date", r.reception.recue ? rapportFrDate(r.date) : ""),
+    spanRow("Fournisseur", r.reception.fournisseur),
+    row("Quantité (7)", "reception")
+  ], gridStyles);
 
-  const pageHeight = doc.internal.pageSize.getHeight();
-  if (y + 40 > pageHeight - margins.bottom) {
+  section("Quantités mesurées dans les cuves");
+  table(gridHead, [
+    [t("Jauge (CM) (8)"), ...cols.map((c) => (c.hasJauge ? n(c.jauge, 1) : "")), n(r.total.jauge, 1)],
+    row("Quantité (L) (9)", "quantite"),
+    row("Stock de fermeture (10)", "fermeture")
+  ], gridStyles);
+
+  section("Écarts");
+  table(gridHead, [
+    [t("Écart pompiste (6) = (3) - (5)"), ...cols.map(() => ""), n(r.ecartPompiste, 1)],
+    row("Écart théorique (11) = (10) + (3) + (4) - (2) - (7)", "ecartTheo", 1),
+    [{ content: "Observations", styles: { fontStyle: "bolditalic" } }, { content: t(r.observations || ""), colSpan: cols.length + 1 }]
+  ], gridStyles);
+
+  // Lieu, date et signatures.
+  if (y + 60 > pageHeight - margins.bottom) {
     doc.addPage();
     y = margins.top;
   }
-  doc.setFont(undefined, "bold");
+  const signX = margins.left + usable * 0.62;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(0);
+  doc.text(t(`Fait à Douala, le ${rapportFrDate(r.date)}`), signX, y + 16);
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(8.5);
-  doc.setTextColor(20, 40, 120);
-  doc.text("POMPISTE", margins.left, y + 16);
-  doc.text("CONTRÔLEUR", pageWidth - margins.right, y + 16, { align: "right" });
-  doc.setFont(undefined, "normal");
-  doc.setFontSize(7.5);
-  doc.setTextColor(120);
-  const now = new Date();
-  const user = RapportJournalierState.user;
-  doc.text(
-    t(`${final ? "Journée clôturée" : "Aperçu généré"} le ${now.toLocaleDateString("fr-FR")} à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}${user && user.name ? ` par ${user.name}` : ""}`),
-    pageWidth / 2,
-    y + 16,
-    { align: "center" }
-  );
+  doc.text("Le pompiste", margins.left, y + 40);
+  doc.text(t("Le contrôleur"), signX, y + 40);
 
   const filename = `rapport-journalier-carburant_${r.date}${final ? "" : "_apercu"}.pdf`;
   doc.save(filename);
