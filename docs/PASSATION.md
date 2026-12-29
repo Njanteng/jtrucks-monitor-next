@@ -68,6 +68,14 @@ https://github.com/Njanteng/jtrucks-monitor-next/compare/main...filtre-periode-s
     fonctionne.
 - **Stock carburant** : requête nommée `liste_des_cuves` (champ `quantite`
   = vrai stock) ; route ajoutée à la liste blanche du proxy.
+- **Véhicules et personnel** (29/12/2026) : lus dans les tables
+  `jtrucks_vehicules` et `jtrucks_employes` (plus dans la vue
+  administration, qui ne sert plus qu'au générateur de rapports).
+  Disponibilité = colonne `statut` (« EN MISSION » = en mission, le reste
+  = disponible), voyage = colonne `derniere_mission`. Les deux colonnes
+  étaient vides à cette date : tout apparaît disponible tant que
+  FormSolution ne les remplit pas. Valeur à ajuster dans
+  `STATUT_RESSOURCE_EN_MISSION` (`legacy-src/js/metrics.js`).
 - **Colonnes des tableaux** :
   - les métadonnées FormSolution (uuid, step, owner…) sont masquées ; le
     n° de dossier et « Dernière mise à jour » restent visibles ;
