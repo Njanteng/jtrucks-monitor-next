@@ -145,6 +145,8 @@ function switchTab(tabId, opts = {}) {
     else link.removeAttribute("aria-current");
   });
   document.title = `${TAB_LABELS[tabId]} · JTrucks Monitor`;
+  // Rapport journalier carburant : état des cuves lu à la première ouverture de l'onglet.
+  if (tabId === "carburation" && typeof loadRapportJournalier === "function") loadRapportJournalier();
 
   document.querySelectorAll(".period-pill").forEach((el) => {
     el.textContent = currentPeriod;

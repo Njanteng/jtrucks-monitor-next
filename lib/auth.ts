@@ -24,6 +24,8 @@ export type CurrentUser = {
   /** Groupes, rôles et autorisations FormSolution (identifiants). */
   memberships: string[];
   canEdit: boolean;
+  /** Requête reçue sur localhost (développement). */
+  local: boolean;
 };
 
 const TTL_MS = 60_000;
@@ -40,11 +42,25 @@ function idsOf(value: unknown): string[] {
   return [];
 }
 
-function editorRules(): string[] {
-  return (process.env.REPORT_EDITORS || "")
+function rulesOf(envName: string): string[] {
+  return (process.env[envName] || "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
+}
+
+function matches(login: string, memberships: string[], rules: string[], local: boolean): boolean {
+  const mine = new Set([login, ...memberships].map((s) => s.toLowerCase()));
+  return rules.includes("*") || rules.some((r) => mine.has(r)) || (local && rules.length === 0);
+}
+
+/**
+ * Droit défini par une variable d'environnement au même format que
+ * REPORT_EDITORS (identifiants ou autorisations, « * », vide = personne
+ * sauf en local).
+ */
+export function isAllowed(user: CurrentUser, envName: string): boolean {
+  return matches(user.login, user.memberships, rulesOf(envName), user.local);
 }
 
 function toUser(data: Record<string, unknown>, local: boolean): CurrentUser | null {
@@ -61,10 +77,8 @@ function toUser(data: Record<string, unknown>, local: boolean): CurrentUser | nu
     ...idsOf(account.authorizations),
     ...idsOf(data.authorizations),
   ];
-  const rules = editorRules();
-  const mine = new Set([login, ...memberships].map((s) => s.toLowerCase()));
-  const canEdit = rules.includes("*") || rules.some((r) => mine.has(r)) || (local && rules.length === 0);
-  return { login, name, memberships: [...new Set(memberships)], canEdit };
+  const unique = [...new Set(memberships)];
+  return { login, name, memberships: unique, canEdit: matches(login, unique, rulesOf("REPORT_EDITORS"), local), local };
 }
 
 /** Utilisateur connecté, ou null si la session FormSolution est absente ou expirée. */

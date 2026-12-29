@@ -1,0 +1,284 @@
+/**
+ * Rapport journalier de consommation de carburant : état des tables
+ * FormSolution et clôture de la journée.
+ *
+ * Tables (état courant, sans historique) :
+ *   reservoirs_carburant          id, qte_courante, stock_fermeture,
+ *                                 qte_ordonnee_consommee, vanne, capacite, type
+ *   voies_consommation_carburant  id, compteur_courant, compteur_precedent,
+ *                                 type, lieu_usage
+ *
+ * Seuls les réservoirs de type « Interne » (cuves, fûts) et les voies de type
+ * « POMPE » entrent dans le rapport. Les calculs affichés (stock théorique,
+ * écarts…) sont faits dans le navigateur (legacy-src/js/rapport-journalier.js) ;
+ * le serveur ne fait que lire l'état et, à la clôture, écrire :
+ *   réservoirs : stock_fermeture = qte_courante = quantité relevée (9),
+ *                qte_ordonnee_consommee = vanne = 0
+ *   pompes     : compteur_precedent = compteur_courant
+ * La clôture est refusée si l'état a changé depuis l'aperçu (un passage à la
+ * pompe entre-temps), pour ne jamais effacer une consommation non rapportée.
+ */
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import {
+  InvalidRows,
+  RewriteError,
+  backupDir,
+  readTable,
+  restore,
+  rewriteTable,
+  type Row,
+  type RewriteResult,
+} from "./formsolution-data";
+
+export const RESERVOIRS_TABLE = "reservoirs_carburant";
+export const VOIES_TABLE = "voies_consommation_carburant";
+export const CLOTURE_KIND = "cloture-carburation";
+const CLOTURE_SUFFIX = "_cloture-carburation.json";
+
+export type Reservoir = {
+  id: string;
+  qte_courante: number | null;
+  stock_fermeture: number | null;
+  qte_ordonnee_consommee: number | null;
+  vanne: number | null;
+  capacite: number | null;
+};
+export type Pompe = { id: string; compteur_courant: number | null; compteur_precedent: number | null };
+export type Etat = { reservoirs: Reservoir[]; pompes: Pompe[] };
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const isInterne = (r: Row) => String(r.type ?? "").trim().toLowerCase() === "interne";
+const isPompe = (r: Row) => String(r.type ?? "").trim().toUpperCase() === "POMPE";
+
+/** Cuve 20 m³, cuve 30 m³, puis les autres (fûts) : ordre des colonnes du formulaire papier. */
+function reservoirOrder(id: string): number {
+  const m = id.toUpperCase().match(/^CUVE(\d+)/);
+  return m ? Number(m[1]) : 1_000;
+}
+
+function toReservoir(r: Row): Reservoir {
+  return {
+    id: String(r.id),
+    qte_courante: num(r.qte_courante),
+    stock_fermeture: num(r.stock_fermeture),
+    qte_ordonnee_consommee: num(r.qte_ordonnee_consommee),
+    vanne: num(r.vanne),
+    capacite: num(r.capacite),
+  };
+}
+
+function toPompe(r: Row): Pompe {
+  return { id: String(r.id), compteur_courant: num(r.compteur_courant), compteur_precedent: num(r.compteur_precedent) };
+}
+
+function etatOf(reservoirs: Row[], voies: Row[]): Etat {
+  return {
+    reservoirs: reservoirs
+      .filter(isInterne)
+      .map(toReservoir)
+      .sort((a, b) => reservoirOrder(a.id) - reservoirOrder(b.id) || a.id.localeCompare(b.id)),
+    pompes: voies
+      .filter(isPompe)
+      .map(toPompe)
+      .sort((a, b) => a.id.localeCompare(b.id, "fr", { numeric: true })),
+  };
+}
+
+export async function lireEtat(): Promise<Etat> {
+  const [reservoirs, voies] = await Promise.all([readTable(RESERVOIRS_TABLE), readTable(VOIES_TABLE)]);
+  return etatOf(reservoirs.rows, voies.rows);
+}
+
+/* ───────── Corps de la clôture ───────── */
+
+export type Reception = { date: string; fournisseur: string; reservoir: string; quantite: number };
+export type ClotureInput = {
+  date: string;
+  /** (9) Quantité relevée en litres, par réservoir Interne. */
+  litres: Record<string, number>;
+  /** (8) Jauge en cm (cuves) — conservée dans la sauvegarde seulement. */
+  jauges: Record<string, number | null>;
+  receptions: Reception[];
+  observations: string;
+  /** État lu au moment de l'aperçu (contrôle de concurrence). */
+  etat: Etat;
+};
+
+export class InvalidCloture extends Error {}
+export class EtatModifie extends Error {}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function text(v: unknown, max: number, what: string): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v !== "string") throw new InvalidCloture(`${what} : texte attendu`);
+  const s = v.trim();
+  if (s.length > max) throw new InvalidCloture(`${what} : ${max} caractères au plus`);
+  return s;
+}
+
+function litresOf(v: unknown, what: string): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 10_000_000) {
+    throw new InvalidCloture(`${what} : nombre entier de litres attendu`);
+  }
+  return v;
+}
+
+function parseEtat(raw: unknown): Etat {
+  const e = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  if (!Array.isArray(e.reservoirs) || !Array.isArray(e.pompes)) throw new InvalidCloture("état de l'aperçu manquant");
+  return {
+    reservoirs: e.reservoirs.slice(0, 50).map((r) => toReservoir((r || {}) as Row)),
+    pompes: e.pompes.slice(0, 50).map((p) => toPompe((p || {}) as Row)),
+  };
+}
+
+export function parseCloture(body: unknown): ClotureInput {
+  if (!body || typeof body !== "object") throw new InvalidCloture("corps JSON attendu");
+  const b = body as Record<string, unknown>;
+  if (typeof b.date !== "string" || !DAY.test(b.date)) throw new InvalidCloture("date du rapport invalide");
+  const etat = parseEtat(b.etat);
+  const ids = new Set(etat.reservoirs.map((r) => r.id));
+
+  const rawLitres = (b.litres && typeof b.litres === "object" ? b.litres : {}) as Record<string, unknown>;
+  const litres: Record<string, number> = {};
+  for (const id of ids) litres[id] = litresOf(rawLitres[id], `Quantité relevée (9) de ${id}`);
+
+  const rawJauges = (b.jauges && typeof b.jauges === "object" ? b.jauges : {}) as Record<string, unknown>;
+  const jauges: Record<string, number | null> = {};
+  for (const id of ids) {
+    const v = rawJauges[id];
+    if (v === undefined || v === null || v === "") jauges[id] = null;
+    else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v < 10_000) jauges[id] = v;
+    else throw new InvalidCloture(`Jauge (8) de ${id} : nombre de centimètres attendu`);
+  }
+
+  if (b.receptions !== undefined && !Array.isArray(b.receptions)) throw new InvalidCloture("réceptions : liste attendue");
+  const receptions = ((b.receptions as unknown[]) || []).slice(0, 50).map((x, i) => {
+    const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+    const what = `Réception ${i + 1}`;
+    if (typeof r.date !== "string" || !DAY.test(r.date)) throw new InvalidCloture(`${what} : date invalide`);
+    const reservoir = text(r.reservoir, 50, `${what} : réservoir`);
+    if (!ids.has(reservoir)) throw new InvalidCloture(`${what} : réservoir inconnu`);
+    return {
+      date: r.date,
+      fournisseur: text(r.fournisseur, 120, `${what} : fournisseur`),
+      reservoir,
+      quantite: litresOf(r.quantite, `${what} : quantité`),
+    };
+  });
+
+  return { date: b.date, litres, jauges, receptions, observations: text(b.observations, 2000, "Observations"), etat };
+}
+
+/* ───────── Clôture ───────── */
+
+function sameEtat(a: Etat, b: Etat): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+let enCours = false;
+
+export type ClotureResult = { etat: Etat; sauvegardes: string[] };
+
+/**
+ * Écrit la clôture dans les deux tables. Une seule clôture à la fois sur ce
+ * serveur. Si l'écriture des pompes échoue, les réservoirs sont remis dans
+ * leur état d'avant (la table des pompes l'est déjà par rewriteTable).
+ */
+export async function cloturer(input: ClotureInput, by: { login: string; name: string }): Promise<ClotureResult> {
+  if (enCours) throw new EtatModifie("Une clôture est déjà en cours. Réessayez dans un instant.");
+  enCours = true;
+  try {
+    const meta = { kind: CLOTURE_KIND, by, closedAt: new Date().toISOString(), rapport: input };
+    const voies = await readTable(VOIES_TABLE);
+    const canonVoies = JSON.stringify(voies.rows);
+
+    const reservoirs = await rewriteTable(
+      RESERVOIRS_TABLE,
+      (rows) => {
+        // Relu juste avant d'écrire : l'aperçu doit correspondre exactement
+        // à ce qui va être remis à zéro.
+        if (!sameEtat(etatOf(rows, voies.rows), input.etat)) {
+          throw new EtatModifie("Les stocks ou les compteurs ont changé depuis l'aperçu. Actualisez le rapport.");
+        }
+        return rows.map((r) => {
+          if (!isInterne(r)) return r;
+          const l = input.litres[String(r.id)];
+          if (l === undefined) throw new InvalidRows(`Quantité relevée manquante pour ${String(r.id)}`);
+          return { ...r, stock_fermeture: l, qte_courante: l, qte_ordonnee_consommee: 0, vanne: 0 };
+        });
+      },
+      meta,
+    );
+
+    let pompes: RewriteResult;
+    try {
+      pompes = await rewriteTable(
+        VOIES_TABLE,
+        (rows) => {
+          if (JSON.stringify(rows) !== canonVoies) {
+            throw new EtatModifie("Les compteurs des pompes ont changé pendant la clôture. Actualisez le rapport.");
+          }
+          return rows.map((r) =>
+            isPompe(r) && num(r.compteur_courant) !== null ? { ...r, compteur_precedent: r.compteur_courant } : r,
+          );
+        },
+        meta,
+      );
+    } catch (err) {
+      const restored = await restore(RESERVOIRS_TABLE, reservoirs.before);
+      if (!restored) {
+        throw new Error(
+          `Clôture interrompue : les pompes n'ont pas été mises à jour et les réservoirs n'ont pas pu être restaurés (sauvegarde ${path.basename(reservoirs.backup)}).`,
+        );
+      }
+      if (err instanceof RewriteError && err.restored) {
+        throw new RewriteError(`Clôture annulée, aucune table n'a changé. ${err.message}`, true, err.backup);
+      }
+      throw err;
+    }
+    const sauvegardes = [path.basename(reservoirs.backup), path.basename(pompes.backup)];
+    // Journal des clôtures réussies (les sauvegardes existent aussi pour les
+    // tentatives annulées) : sert à afficher la dernière clôture.
+    try {
+      const stamp = meta.closedAt.replace(/[:.]/g, "-");
+      writeFileSync(path.join(backupDir(), `${stamp}${CLOTURE_SUFFIX}`), JSON.stringify({ ...meta, sauvegardes }, null, 1));
+    } catch (err) {
+      console.error("[rapport-journalier] journal de clôture non écrit :", err);
+    }
+    return { etat: etatOf(reservoirs.after, pompes.after), sauvegardes };
+  } finally {
+    enCours = false;
+  }
+}
+
+/* ───────── Dernière clôture (lue dans les sauvegardes) ───────── */
+
+export type DerniereCloture = { date: string; closedAt: string; by: string } | null;
+
+export function derniereCloture(): DerniereCloture {
+  let files: string[];
+  try {
+    files = readdirSync(backupDir()).filter((f) => f.endsWith(CLOTURE_SUFFIX)).sort().reverse();
+  } catch {
+    return null; // aucune sauvegarde encore
+  }
+  for (const f of files.slice(0, 20)) {
+    try {
+      const data = JSON.parse(readFileSync(path.join(backupDir(), f), "utf8")) as {
+        kind?: string;
+        closedAt?: string;
+        by?: { name?: string; login?: string };
+        rapport?: { date?: string };
+      };
+      if (data.kind === CLOTURE_KIND && data.rapport?.date && data.closedAt) {
+        return { date: data.rapport.date, closedAt: data.closedAt, by: data.by?.name || data.by?.login || "" };
+      }
+    } catch {
+      /* sauvegarde illisible : on passe à la précédente */
+    }
+  }
+  return null;
+}
