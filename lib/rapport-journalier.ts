@@ -21,12 +21,14 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  DataForbidden,
   InvalidRows,
   RewriteError,
   backupDir,
   readTable,
   restore,
   rewriteTable,
+  type DataSession,
   type Row,
   type RewriteResult,
 } from "./formsolution-data";
@@ -85,8 +87,8 @@ function etatOf(reservoirs: Row[], voies: Row[]): Etat {
   };
 }
 
-export async function lireEtat(): Promise<Etat> {
-  const [reservoirs, voies] = await Promise.all([readTable(RESERVOIRS_TABLE), readTable(VOIES_TABLE)]);
+export async function lireEtat(s: DataSession): Promise<Etat> {
+  const [reservoirs, voies] = await Promise.all([readTable(s, RESERVOIRS_TABLE), readTable(s, VOIES_TABLE)]);
   return etatOf(reservoirs.rows, voies.rows);
 }
 
@@ -187,15 +189,20 @@ export type ClotureResult = { etat: Etat; sauvegardes: string[] };
  * serveur. Si l'écriture des pompes échoue, les réservoirs sont remis dans
  * leur état d'avant (la table des pompes l'est déjà par rewriteTable).
  */
-export async function cloturer(input: ClotureInput, by: { login: string; name: string }): Promise<ClotureResult> {
+export async function cloturer(
+  s: DataSession,
+  input: ClotureInput,
+  by: { login: string; name: string },
+): Promise<ClotureResult> {
   if (enCours) throw new EtatModifie("Une clôture est déjà en cours. Réessayez dans un instant.");
   enCours = true;
   try {
     const meta = { kind: CLOTURE_KIND, by, closedAt: new Date().toISOString(), rapport: input };
-    const voies = await readTable(VOIES_TABLE);
+    const voies = await readTable(s, VOIES_TABLE);
     const canonVoies = JSON.stringify(voies.rows);
 
     const reservoirs = await rewriteTable(
+      s,
       RESERVOIRS_TABLE,
       (rows) => {
         // Relu juste avant d'écrire : l'aperçu doit correspondre exactement
@@ -216,6 +223,7 @@ export async function cloturer(input: ClotureInput, by: { login: string; name: s
     let pompes: RewriteResult;
     try {
       pompes = await rewriteTable(
+        s,
         VOIES_TABLE,
         (rows) => {
           if (JSON.stringify(rows) !== canonVoies) {
@@ -228,11 +236,14 @@ export async function cloturer(input: ClotureInput, by: { login: string; name: s
         meta,
       );
     } catch (err) {
-      const restored = await restore(RESERVOIRS_TABLE, reservoirs.before);
+      const restored = await restore(s, RESERVOIRS_TABLE, reservoirs.before);
       if (!restored) {
         throw new Error(
           `Clôture interrompue : les pompes n'ont pas été mises à jour et les réservoirs n'ont pas pu être restaurés (sauvegarde ${path.basename(reservoirs.backup)}).`,
         );
+      }
+      if (err instanceof DataForbidden) {
+        throw new DataForbidden(err.what, " Clôture annulée : les réservoirs ont été remis dans leur état d'origine.");
       }
       if (err instanceof RewriteError && err.restored) {
         throw new RewriteError(`Clôture annulée, aucune table n'a changé. ${err.message}`, true, err.backup);

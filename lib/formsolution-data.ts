@@ -1,11 +1,11 @@
 /**
- * Accès aux TABLES de données FormSolution (base `data`, schéma `public`) par
- * un compte de service, côté serveur uniquement.
+ * Accès aux TABLES de données FormSolution (base `data`, schéma `public`),
+ * côté serveur, avec la session FormSolution de l'utilisateur connecté.
  *
- * Les tables vivent sur FORMSOLUTION_DATA_HOST (défaut : FORMSOLUTION_HOST) :
- * on peut ainsi développer sur citizen-developer.guichet.online pendant que
- * les utilisateurs se connectent ailleurs. Le compte (FORMSOLUTION_DATA_USER /
- * FORMSOLUTION_DATA_PASSWORD) doit avoir le droit STUDIO_DATASOURCE_EDIT.
+ * Aucun identifiant n'est configuré sur le serveur : c'est FormSolution qui
+ * décide. Pour écrire, le compte de l'utilisateur doit avoir le droit
+ * STUDIO_DATASOURCE_EDIT ; sinon FormSolution répond 403 avant tout
+ * changement (le vidage est la première écriture).
  *
  * Endpoints du portail (docs : passation « accès aux données FormSolution ») :
  *   lecture    GET    /portal/rest/execute/_/data/public/<table>?firstrow=1&maxrows=N
@@ -20,7 +20,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { TARGET_HOST, TARGET_PROTOCOL, UPSTREAM_TIMEOUT_MS } from "./formsolution";
+import { TARGET_HOST, UPSTREAM_TIMEOUT_MS, upstreamUrl } from "./formsolution";
 
 export type ColumnType = "STRING" | "INTEGER" | "DOUBLE" | "BOOLEAN" | "DATE" | "DATETIME" | "TIME" | "OTHER" | string;
 export type Value = string | number | boolean | null;
@@ -33,7 +33,6 @@ export type Table = { columns: Column[]; rows: Row[] };
 const MAX_REWRITE_ROWS = 500;
 const INSERT_CHUNK = 50;
 
-export class DataConfigError extends Error {}
 export class DataUpstreamError extends Error {
   constructor(
     message: string,
@@ -42,39 +41,37 @@ export class DataUpstreamError extends Error {
     super(message);
   }
 }
-
-function dataHost(): string {
-  return process.env.FORMSOLUTION_DATA_HOST || TARGET_HOST;
+/** Session FormSolution expirée (401) : l'utilisateur doit se reconnecter. */
+export class DataSessionExpired extends DataUpstreamError {
+  constructor() {
+    super("Session FormSolution expirée : reconnectez-vous.", 401);
+  }
 }
-
-function baseUrl(): string {
-  return `${TARGET_PROTOCOL}://${dataHost()}/portal`;
-}
-
-function credentials(): { user: string; password: string } {
-  const user = process.env.FORMSOLUTION_DATA_USER || "";
-  const password = process.env.FORMSOLUTION_DATA_PASSWORD || "";
-  if (!user || !password) {
-    throw new DataConfigError(
-      "Compte de service FormSolution non configuré (FORMSOLUTION_DATA_USER / FORMSOLUTION_DATA_PASSWORD).",
+/** FormSolution refuse l'opération à ce compte (403). */
+export class DataForbidden extends DataUpstreamError {
+  constructor(
+    readonly what: string,
+    suffix = "",
+  ) {
+    super(
+      `Votre compte FormSolution n'a pas le droit nécessaire (${what}) : il faut STUDIO_DATASOURCE_EDIT sur ${TARGET_HOST}.${suffix}`,
+      403,
     );
   }
-  return { user, password };
 }
 
 /** Nom de table accepté (évite toute injection dans le chemin). */
 function tablePath(table: string): string {
-  if (!/^[a-z][a-z0-9_]{0,62}$/.test(table)) throw new DataConfigError(`Nom de table invalide : ${table}`);
+  if (!/^[a-z][a-z0-9_]{0,62}$/.test(table)) throw new Error(`Nom de table invalide : ${table}`);
   return `data/public/${table}`;
 }
 
-/* ───────── Session du compte de service ───────── */
+/* ───────── Session de l'utilisateur ───────── */
 
-type Session = { cookie: string; csrf: string };
-let session: Session | null = null;
-let loggingIn: Promise<Session> | null = null;
+/** Cookie de la requête de l'utilisateur et jeton CSRF FormSolution (écritures). */
+export type DataSession = { cookie: string; csrf: string };
 
-/** « a=1; Path=/…, b=2; … » → « a=1; b=2 », fusionné avec le jar existant. */
+/** « a=1; b=2 » + Set-Cookie reçus → jar mis à jour. */
 function mergeCookies(jar: string, setCookies: string[]): string {
   const map = new Map<string, string>();
   for (const part of jar.split(/;\s*/).filter(Boolean)) {
@@ -89,69 +86,41 @@ function mergeCookies(jar: string, setCookies: string[]): string {
   return [...map].map(([k, v]) => `${k}=${v}`).join("; ");
 }
 
-async function login(): Promise<Session> {
-  const { user, password } = credentials();
+export function sessionOf(cookie: string): DataSession {
+  return { cookie, csrf: "" };
+}
+
+/** Jeton CSRF FormSolution pour cette session (obligatoire hors GET). */
+async function fetchCsrf(s: DataSession): Promise<void> {
   let res: Response;
   try {
-    res = await fetch(`${baseUrl()}/rest/auth/me?lang=fr`, {
-      headers: {
-        Accept: "application/json",
-        Authorization: "Basic " + Buffer.from(`${user}:${password}`).toString("base64"),
-        "X-CSRF-Token": "Fetch",
-      },
+    res = await fetch(upstreamUrl("/rest/auth/me", "?lang=fr"), {
+      headers: { Accept: "application/json", Cookie: s.cookie, "X-CSRF-Token": "Fetch" },
       redirect: "manual",
       cache: "no-store",
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
   } catch {
-    throw new DataUpstreamError(`FormSolution (${dataHost()}) injoignable.`);
+    throw new DataUpstreamError("FormSolution injoignable.");
   }
-  if (res.status === 401 || res.status === 403) {
-    throw new DataUpstreamError("Le compte de service FormSolution est refusé (identifiants ou droits).", 502);
-  }
-  if (!res.ok) throw new DataUpstreamError(`Connexion du compte de service : HTTP ${res.status}.`);
-  const cookie = mergeCookies("", res.headers.getSetCookie());
-  const csrf = res.headers.get("x-csrf-token") || "";
-  if (!cookie) throw new DataUpstreamError("Connexion du compte de service : aucune session reçue.");
-  return { cookie, csrf };
-}
-
-async function getSession(fresh = false): Promise<Session> {
-  if (session && !fresh) return session;
-  if (!loggingIn) {
-    loggingIn = login()
-      .then((s) => (session = s))
-      .finally(() => {
-        loggingIn = null;
-      });
-  }
-  return loggingIn;
-}
-
-async function refreshCsrf(s: Session): Promise<void> {
-  const res = await fetch(`${baseUrl()}/rest/auth/me?lang=fr`, {
-    headers: { Accept: "application/json", Cookie: s.cookie, "X-CSRF-Token": "Fetch" },
-    redirect: "manual",
-    cache: "no-store",
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-  });
+  if (res.status === 401) throw new DataSessionExpired();
   s.cookie = mergeCookies(s.cookie, res.headers.getSetCookie());
-  s.csrf = res.headers.get("x-csrf-token") || s.csrf;
+  s.csrf = res.headers.get("x-csrf-token") || "";
 }
 
 /**
- * Appel au portail avec la session du compte de service : reconnexion une
- * fois sur 401, nouveau jeton CSRF une fois si FormSolution le réclame.
+ * Appel au portail avec la session de l'utilisateur ; nouveau jeton CSRF une
+ * fois si FormSolution le réclame. 401 → DataSessionExpired.
  */
-async function call(method: string, pathAndQuery: string, body?: unknown): Promise<Response> {
-  let s = await getSession();
-  for (let attempt = 0; attempt < 3; attempt++) {
+async function call(s: DataSession, method: string, pathAndQuery: string, body?: unknown): Promise<Response> {
+  if (method !== "GET" && !s.csrf) await fetchCsrf(s);
+  for (let attempt = 0; ; attempt++) {
     const headers: Record<string, string> = { Accept: "application/json", Cookie: s.cookie };
     if (method !== "GET") headers["X-CSRF-Token"] = s.csrf;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let res: Response;
     try {
-      res = await fetch(`${baseUrl()}${pathAndQuery}`, {
+      res = await fetch(upstreamUrl(pathAndQuery), {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -164,21 +133,18 @@ async function call(method: string, pathAndQuery: string, body?: unknown): Promi
       throw new DataUpstreamError(timeout ? "FormSolution met trop de temps à répondre." : "FormSolution injoignable.", timeout ? 504 : 502);
     }
     s.cookie = mergeCookies(s.cookie, res.headers.getSetCookie());
-    if ((res.headers.get("x-csrf-token") || "").toLowerCase() === "required" && attempt < 2) {
-      await refreshCsrf(s);
+    if ((res.headers.get("x-csrf-token") || "").toLowerCase() === "required" && attempt === 0) {
+      await fetchCsrf(s);
       continue;
     }
-    if (res.status === 401 && attempt < 2) {
-      s = await getSession(true);
-      continue;
-    }
+    if (res.status === 401) throw new DataSessionExpired();
     return res;
   }
-  throw new DataUpstreamError("FormSolution refuse la session du compte de service.");
 }
 
 async function expectOk(res: Response, what: string): Promise<void> {
   if (res.ok) return;
+  if (res.status === 403) throw new DataForbidden(what.charAt(0).toLowerCase() + what.slice(1));
   let detail = "";
   try {
     detail = (await res.text()).slice(0, 300);
@@ -192,8 +158,8 @@ async function expectOk(res: Response, what: string): Promise<void> {
 /* ───────── Lecture, structure, écriture ───────── */
 
 /** Toute la table (refuse au-delà de `max` lignes plutôt que d'en perdre). */
-export async function readTable(table: string, max = MAX_REWRITE_ROWS): Promise<Table> {
-  const res = await call("GET", `/rest/execute/_/${tablePath(table)}?firstrow=1&maxrows=${max + 1}`);
+export async function readTable(s: DataSession, table: string, max = MAX_REWRITE_ROWS): Promise<Table> {
+  const res = await call(s, "GET", `/rest/execute/_/${tablePath(table)}?firstrow=1&maxrows=${max + 1}`);
   await expectOk(res, `Lecture de ${table}`);
   const data = (await res.json()) as { columns?: Column[]; results?: Value[][] };
   const columns = Array.isArray(data.columns) ? data.columns.map((c) => ({ name: c.name, type: c.type })) : [];
@@ -206,8 +172,8 @@ export async function readTable(table: string, max = MAX_REWRITE_ROWS): Promise<
   };
 }
 
-export async function tableFields(table: string): Promise<Field[]> {
-  const res = await call("GET", `/rest/datacollection/_/${tablePath(table)}`);
+export async function tableFields(s: DataSession, table: string): Promise<Field[]> {
+  const res = await call(s, "GET", `/rest/datacollection/_/${tablePath(table)}`);
   await expectOk(res, `Structure de ${table}`);
   const data = (await res.json()) as { fields?: Field[] };
   if (!Array.isArray(data.fields)) throw new DataUpstreamError(`Structure de ${table} : réponse inattendue.`);
@@ -220,14 +186,14 @@ export async function tableFields(table: string): Promise<Field[]> {
   }));
 }
 
-async function clearTable(table: string): Promise<void> {
-  await expectOk(await call("DELETE", `/rest/execute/_/${tablePath(table)}`), `Vidage de ${table}`);
+async function clearTable(s: DataSession, table: string): Promise<void> {
+  await expectOk(await call(s, "DELETE", `/rest/execute/_/${tablePath(table)}`), `Vidage de ${table}`);
 }
 
-async function insertRows(table: string, columns: Column[], rows: Row[]): Promise<void> {
+async function insertRows(s: DataSession, table: string, columns: Column[], rows: Row[]): Promise<void> {
   for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
     const results = rows.slice(i, i + INSERT_CHUNK).map((r) => columns.map((c) => r[c.name] ?? null));
-    await expectOk(await call("POST", `/rest/execute/${tablePath(table)}`, { columns, results }), `Insertion dans ${table}`);
+    await expectOk(await call(s, "POST", `/rest/execute/${tablePath(table)}`, { columns, results }), `Insertion dans ${table}`);
   }
 }
 
@@ -289,7 +255,7 @@ function saveBackup(table: string, before: Table, meta: Record<string, unknown>)
   mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const file = path.join(dir, `${stamp}_${table}.json`);
-  writeFileSync(file, JSON.stringify({ table, host: dataHost(), savedAt: new Date().toISOString(), ...meta, ...before }, null, 1));
+  writeFileSync(file, JSON.stringify({ table, host: TARGET_HOST, savedAt: new Date().toISOString(), ...meta, ...before }, null, 1));
   return file;
 }
 
@@ -313,12 +279,13 @@ export class RewriteError extends Error {
  * une erreur (contrôle de concurrence…) : rien n'est alors écrit.
  */
 export async function rewriteTable(
+  s: DataSession,
   table: string,
   transform: (rows: Row[]) => Row[],
   meta: Record<string, unknown> = {},
 ): Promise<RewriteResult> {
-  const fields = await tableFields(table);
-  const before = await readTable(table);
+  const fields = await tableFields(s, table);
+  const before = await readTable(s, table);
   const after = transform(before.rows.map((r) => ({ ...r })));
   if (after.length !== before.rows.length) {
     throw new InvalidRows(`${table} : ${before.rows.length} lignes avant, ${after.length} après — réécriture refusée.`);
@@ -326,15 +293,19 @@ export async function rewriteTable(
   validateRows(fields, after);
   const backup = saveBackup(table, before, meta);
 
+  let cleared = false;
   try {
-    await clearTable(table);
-    await insertRows(table, before.columns, after);
-    const check = await readTable(table);
+    await clearTable(s, table);
+    cleared = true;
+    await insertRows(s, table, before.columns, after);
+    const check = await readTable(s, table);
     if (!sameRows(before.columns, check.rows, after)) throw new Error(`${table} : contenu relu différent de celui écrit`);
     return { table, before, after, backup };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    const restored = await restore(table, before);
+    // Refus de FormSolution au vidage : rien n'a changé, pas de restauration.
+    if (err instanceof DataForbidden && !cleared) throw new DataForbidden(err.what, " Aucune donnée n'a été modifiée.");
+    const restored = await restore(s, table, before);
     console.error(`[formsolution-data] réécriture de ${table} échouée (${reason}) ; restauration ${restored ? "OK" : "ÉCHOUÉE"} ; sauvegarde ${backup}`);
     throw new RewriteError(
       restored
@@ -347,19 +318,14 @@ export async function rewriteTable(
 }
 
 /** Remet `table` dans l'état `before` ; true si la relecture le confirme. */
-export async function restore(table: string, before: Table): Promise<boolean> {
+export async function restore(s: DataSession, table: string, before: Table): Promise<boolean> {
   try {
-    await clearTable(table);
-    await insertRows(table, before.columns, before.rows);
-    const check = await readTable(table);
+    await clearTable(s, table);
+    await insertRows(s, table, before.columns, before.rows);
+    const check = await readTable(s, table);
     return sameRows(before.columns, check.rows, before.rows);
   } catch (err) {
     console.error(`[formsolution-data] restauration de ${table} :`, err);
     return false;
   }
-}
-
-/** Hôte des tables (affiché à l'utilisateur, sans identifiants). */
-export function dataHostName(): string {
-  return dataHost();
 }
