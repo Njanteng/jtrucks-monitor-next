@@ -16,24 +16,14 @@ function isVoyageEnCours(v, now = new Date()) {
   return retour >= now;
 }
 
-function getVoyagesEnCours() {
-  const now = new Date();
-  return getAllVoyages().filter((v) => isVoyageEnCours(v, now));
-}
-
 /**
- * Exception Exploitation (carte "Ressources disponibles") — camions,
- * chauffeurs et assistants disponibles ne doivent jamais dépendre du
- * filtre de période global : on utilise ici la source voyages_temps_reel
- * (même vue, chargée sans filtre de date) plutôt que getAllVoyages().
+ * Exception Exploitation — le détail des voyages des ressources en mission
+ * (colonne derniere_mission) ne dépend jamais du filtre de période global :
+ * on utilise ici la source voyages_temps_reel (même vue, chargée sans filtre
+ * de date) plutôt que getAllVoyages().
  */
 function getAllVoyagesTempsReel() {
   return Store.data.voyages_temps_reel || [];
-}
-
-function getVoyagesEnCoursTempsReel() {
-  const now = new Date();
-  return getAllVoyagesTempsReel().filter((v) => isVoyageEnCours(v, now));
 }
 
 /**
@@ -846,129 +836,9 @@ function getAssistants() {
   );
 }
 
-function buildChauffeurMissionSet() {
-  const set = new Set();
-  getVoyagesEnCours().forEach((v) => {
-    const nom = v.chauffeur_nom || v.chauffeur || "";
-    const mat = v.chauffeur_matricule || "";
-    if (nom) set.add(nom.trim().toLowerCase());
-    if (mat) set.add(mat.trim().toLowerCase());
-  });
-  return set;
-}
-
-function buildAssistantMissionSet() {
-  const set = new Set();
-  getVoyagesEnCours().forEach((v) => {
-    const nom = v.assistant_nom || v.assistant || "";
-    const mat = v.assistant_matricule || "";
-    if (nom) set.add(nom.trim().toLowerCase());
-    if (mat) set.add(mat.trim().toLowerCase());
-  });
-  return set;
-}
-
-function buildVehiculeMissionSet() {
-  const set = new Set();
-  getVoyagesEnCours().forEach((v) => {
-    const immat = v.vehicule_immatriculation || v.vehicule || "";
-    const ident = v.vehicule_identifiant || "";
-    if (immat) set.add(immat.trim().toLowerCase());
-    if (ident) set.add(ident.trim().toLowerCase());
-  });
-  return set;
-}
-
-function isEmployeInMission(e, missionSet) {
-  const nom = (e.nom || "").trim().toLowerCase();
-  const prenom = (e.prenoms || "").trim().toLowerCase();
-  const mat = (e.matricule || "").trim().toLowerCase();
-  if (nom && missionSet.has(nom)) return true;
-  if (prenom && missionSet.has(prenom)) return true;
-  if (mat && missionSet.has(mat)) return true;
-  const full = `${nom} ${prenom}`.trim();
-  return !!(full && missionSet.has(full));
-}
-
-function isVehiculeInMission(v, missionSet) {
-  const immat = (v.immatriculation || "").trim().toLowerCase();
-  const ident = (v.identifiant || "").trim().toLowerCase();
-  return (
-    (immat && missionSet.has(immat)) || (ident && missionSet.has(ident))
-  );
-}
-
-/**
- * ══════════════════════════════════════════════════════════════════
- * Correctif KPI "Total des camions" (Exploitation) — un camion est
- * strictement un véhicule dont la catégorie (champ `categorie` de la
- * table des véhicules FormSolution) vaut "TRACTEUR". Aucune autre
- * méthode de calcul (comptage global du parc, heuristique sur le type,
- * etc.) ne doit être utilisée pour ce total.
- * ══════════════════════════════════════════════════════════════════
- */
+/** Catégorie d'un véhicule (champ `categorie` de jtrucks_vehicules), normalisée. */
 function normalizeCategorieVehicule(v) {
   return stripAccents(String((v && v.categorie) || "")).toUpperCase().trim();
-}
-function isVehiculeTracteur(v) {
-  return normalizeCategorieVehicule(v) === "TRACTEUR";
-}
-function getVehiculesTracteurs() {
-  return (Store.vehicules || []).filter(isVehiculeTracteur);
-}
-
-function getFlotteAvailability() {
-  const voyagesEnCours = getVoyagesEnCoursTempsReel();
-  const immatEnMission = new Set(
-    voyagesEnCours.map((v) => v.vehicule_immatriculation).filter(Boolean)
-  );
-  // Total des camions = uniquement les véhicules de catégorie TRACTEUR.
-  const tracteurs = getVehiculesTracteurs();
-  const total = tracteurs.length;
-  const enMission = tracteurs.filter((v) => {
-    const immat = (v.immatriculation || v.identifiant || "").trim();
-    return immat && immatEnMission.has(immat);
-  }).length;
-  return {
-    total,
-    enMission,
-    dispo: Math.max(0, total - enMission),
-    pct: total > 0 ? ((total - enMission) / total) * 100 : 0
-  };
-}
-
-function getChauffeurAvailability() {
-  const voyagesEnCours = getVoyagesEnCoursTempsReel();
-  const enMission = new Set(
-    voyagesEnCours.map((v) => v.chauffeur_nom).filter(Boolean)
-  ).size;
-  const total = Store.employes.filter((e) =>
-    (e.fonction || "").toLowerCase().startsWith("chauffeur")
-  ).length;
-  return {
-    total,
-    enMission,
-    dispo: Math.max(0, total - enMission),
-    pct: total > 0 ? ((total - enMission) / total) * 100 : 0
-  };
-}
-
-function getAssistantAvailability() {
-  const voyagesEnCours = getVoyagesEnCoursTempsReel();
-  const enMission = new Set(
-    voyagesEnCours
-      .map((v) => v.assistant_nom)
-      .filter((v) => v && v !== "—")
-  ).size;
-  const total = Store.employes.filter((e) =>
-    (e.fonction || "").trim().toLowerCase() === "assistant chauffeur"
-  ).length;
-  return {
-    total,
-    enMission,
-    dispo: Math.max(0, total - enMission),
-    pct: total > 0 ? ((total - enMission) / total) * 100 : 0
-  };
 }
 
 /**
@@ -1550,18 +1420,51 @@ function formatDureeAlerte(heures) {
 function normalizeExploitationStatus(value) {
   return stripAccents(String(value || "")).toUpperCase().trim();
 }
-function isVoyageExploitationActif(voyage) {
-  return ["ENREGISTRE", "VALIDE", "BRIEFE"].includes(normalizeExploitationStatus(voyage?.statut));
+
+/**
+ * Disponibilité d'une ressource (véhicule ou employé) : colonne `statut` de
+ * sa table (jtrucks_vehicules / jtrucks_employes). Elle est EN MISSION quand
+ * le statut vaut STATUT_RESSOURCE_EN_MISSION (comparaison sans accents,
+ * casse ni tirets) ; toute autre valeur, ou un statut vide, compte
+ * disponible. Seul endroit à modifier quand la démarche FormSolution fixera
+ * ses valeurs.
+ */
+const STATUT_RESSOURCE_EN_MISSION = "EN MISSION";
+function isRessourceEnMission(r) {
+  return normalizeFonctionString(r && r.statut) === normalizeFonctionString(STATUT_RESSOURCE_EN_MISSION);
 }
+
+/** Voyage désigné par la colonne `derniere_mission` (numéro de voyage) de la
+ * ressource, cherché dans voyages_temps_reel ; null si absent. */
+function getVoyageDeMission(r) {
+  const numero = String((r && r.derniere_mission) || "").trim().toLowerCase();
+  return numero ? getVoyagesTempsReelParNumero().get(numero) || null : null;
+}
+let _voyagesParNumero = { rows: null, map: new Map() };
+function getVoyagesTempsReelParNumero() {
+  const rows = getAllVoyagesTempsReel();
+  if (_voyagesParNumero.rows !== rows) {
+    const map = new Map();
+    rows.forEach((v) => {
+      const k = String(v.numero_voyage || "").trim().toLowerCase();
+      if (k && !map.has(k)) map.set(k, v);
+    });
+    _voyagesParNumero = { rows, map };
+  }
+  return _voyagesParNumero.map;
+}
+
+/** Voyages des ressources d'exploitation en mission (via derniere_mission). */
 function getVoyagesExploitationEnMission() {
-  return getAllVoyagesTempsReel().filter(isVoyageExploitationActif);
+  return buildExploitationAvailability().voyages;
 }
 /* ── Référentiels du module Exploitation ─────────────────────────────
  * Valeurs métier EXACTES (source de vérité unique, aucune valeur en dur
  * ailleurs) :
  *  - Véhicules : catégorie (champ `categorie` de la table des véhicules)
  *    ∈ {TRACTEUR, BENNE, ENGIN}.
- *  - Chauffeurs : 5 fonctions exactes (Store.employes, champ `fonction`).
+ *  - Chauffeurs : 5 fonctions exactes (Store.employes, champ `fonction`) ;
+ *    l'onglet n'affiche que celles qui ont du personnel.
  *  - Assistants : une seule fonction exacte : "ASSISTANT CHAUFFEUR".
  * La comparaison se fait sur des valeurs normalisées
  * (normalizeFonctionString : accents/casse/tirets/espaces), jamais
@@ -1605,23 +1508,23 @@ function getAssistantsChauffeursExploitation() {
   );
 }
 function buildExploitationAvailability() {
-  const voyages = getVoyagesExploitationEnMission();
-  const chauffeurSet = new Set();
-  const assistantSet = new Set();
-  const vehiculeSet = new Set();
-  voyages.forEach((v) => {
-    [v.chauffeur_nom, v.chauffeur_matricule].filter(Boolean).forEach((x) => chauffeurSet.add(String(x).trim().toLowerCase()));
-    [v.assistant_nom, v.assistant_matricule].filter(Boolean).forEach((x) => assistantSet.add(String(x).trim().toLowerCase()));
-    [v.vehicule_immatriculation, v.vehicule_identifiant].filter(Boolean).forEach((x) => vehiculeSet.add(String(x).trim().toLowerCase()));
-  });
   const chauffeurs = getChauffeursExploitation();
   const assistants = getAssistantsChauffeursExploitation();
   const vehicules = getVehiculesExploitation();
-  const chauffeursDispo = chauffeurs.filter((e) => !isEmployeInMission(e, chauffeurSet));
-  const assistantsDispo = assistants.filter((e) => !isEmployeInMission(e, assistantSet));
-  const vehiculesDispo = vehicules.filter((v) => !isVehiculeInMission(v, vehiculeSet));
+  const chauffeursEnMission = chauffeurs.filter(isRessourceEnMission);
+  const assistantsEnMission = assistants.filter(isRessourceEnMission);
+  const vehiculesEnMission = vehicules.filter(isRessourceEnMission);
+  const chauffeursDispo = chauffeurs.filter((e) => !isRessourceEnMission(e));
+  const assistantsDispo = assistants.filter((e) => !isRessourceEnMission(e));
+  const vehiculesDispo = vehicules.filter((v) => !isRessourceEnMission(v));
+  const voyages = [
+    ...new Set(
+      vehiculesEnMission.concat(chauffeursEnMission, assistantsEnMission).map(getVoyageDeMission).filter(Boolean)
+    )
+  ];
   return {
-    voyages, chauffeurSet, assistantSet, vehiculeSet, chauffeurs, assistants, vehicules,
+    voyages, chauffeurs, assistants, vehicules,
+    chauffeursEnMission, assistantsEnMission, vehiculesEnMission,
     chauffeursDispo, assistantsDispo, vehiculesDispo,
     // Alias rétrocompatibles (dashboard / modales) : "camions" recouvre
     // désormais l'ensemble des véhicules d'exploitation (TRACTEUR+BENNE+ENGIN).

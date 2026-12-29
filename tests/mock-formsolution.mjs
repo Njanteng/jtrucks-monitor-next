@@ -32,6 +32,13 @@ http
       const down = fail.includes("*") || fail.includes(name);
       return void setTimeout(() => (down ? json(500, { error: "boom" }) : json(200, [])), delay);
     }
+    // Tables (jtrucks_vehicules, jtrucks_employes) : vides. Hors compteur `views`.
+    if (url.pathname.startsWith("/portal/rest/execute/_/data/public/")) {
+      if (!(req.headers.cookie || "").includes("JSESSIONID=sess-ok")) return json(401, { error: "unauthorized" });
+      const name = url.pathname.split("/").pop();
+      const down = fail.includes("*") || fail.includes(name);
+      return void setTimeout(() => (down ? json(500, { error: "boom" }) : json(200, { columns: [], results: [] })), delay);
+    }
     json(404, { error: "not_found" });
   })
   .listen(9444, () => console.log("mock FormSolution :9444"));

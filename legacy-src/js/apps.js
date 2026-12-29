@@ -2302,7 +2302,6 @@ function renderAdministration() {
     { plugins: { legend: { display: false } } }
   );
 
-  const missionSet = buildChauffeurMissionSet();
   const employes = withAllSourceFields(
     Store.employes,
     (e) => ({
@@ -2335,9 +2334,7 @@ function renderAdministration() {
     pdfBtnId: "btn-employes-pdf",
     title: "Employés"
   });
-  void missionSet;
 
-  const vehMission = buildVehiculeMissionSet();
   const vehicules = withAllSourceFields(
     Store.vehicules,
     (v) => ({
@@ -2347,7 +2344,8 @@ function renderAdministration() {
       chassis: v.chassis_tr || "—",
       marque: v.marque || "—",
       modele: v.modele || "—",
-      statut: isVehiculeInMission(v, vehMission) ? "En mission" : "Disponible"
+      // Colonne statut de jtrucks_vehicules (vide = disponible), cf. isRessourceEnMission.
+      statut: isRessourceEnMission(v) ? "En mission" : v.statut || "Disponible"
     }),
     [
       { key: "immatriculation", label: "Immatriculation", type: "ref" },

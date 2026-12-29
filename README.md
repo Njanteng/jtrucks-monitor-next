@@ -97,7 +97,8 @@ Les seuils se règlent dans `ALERT_THRESHOLDS` (haut de `alerts.js`). Chaque rè
 - Les nouveaux champs sont **proposés dans « Colonnes »** et dans le choix des champs à exporter ; les colonnes affichées par défaut restent les prioritaires.
 - Colonnes fusionnées conservées (CLIENT = code + nom, Émetteur/Bénéficiaire en Caisse) **et** champs séparés disponibles (« Code client », « Nom client », « Débiteur Nom », « Bénéficiaire Nom »).
 - Restent cachés : champs techniques (`uuid`, `application`, `workflowStatus`, `step`, `status` — `DYNAMIC_COLUMNS_EXCLUDED`, `tables.js`) et « Référence » quand elle répète le N° (voyage, commande, facture) sur toutes les lignes.
-- Employés et Parc de véhicules : colonnes prioritaires puis tous les autres champs des fiches Administration (`withAllSourceFields`, `apps.js`).
+- Employés et Parc de véhicules : colonnes prioritaires puis tous les autres champs des tables `jtrucks_employes` et `jtrucks_vehicules` (`withAllSourceFields`, `apps.js`).
+- Véhicules et personnel (tout le Monitor : Exploitation, Tableau de bord, alertes, classements) : tables `jtrucks_vehicules` et `jtrucks_employes`, lues par pages de 1000 lignes (`fetchTableRows`, `api/formsolution.js`). Une ressource est en mission quand la colonne `statut` vaut « EN MISSION » (`STATUT_RESSOURCE_EN_MISSION`, `metrics.js`) ; vide ou autre valeur = disponible. Son voyage est celui de `derniere_mission`, cherché dans la vue voyage.
 
 ## Tableaux : colonnes prioritaires et exports
 

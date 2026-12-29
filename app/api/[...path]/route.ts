@@ -25,9 +25,12 @@ export const maxDuration = 60;
 const ALLOWED_PATHS = [
   /^\/rest\/view\/[A-Za-z0-9_.-]+\/query$/, // vues de données du dashboard
   /^\/rest\/auth\/me$/, // vérification de session
-  // Liste des cuves (stock carburant). Seule requête rest/execute relayée :
+  // Liste des cuves (stock carburant). Seule requête nommée relayée :
   // les autres requêtes nommées restent bloquées.
   /^\/rest\/execute\/default\/liste_des_cuves$/,
+  // Référentiels lus directement dans les tables (onglet Exploitation et
+  // tout le Monitor) : véhicules et personnel. Lecture seule (GET).
+  /^\/rest\/execute\/_\/data\/public\/(jtrucks_vehicules|jtrucks_employes)$/,
 ];
 
 const SKIP_RESPONSE_HEADERS = new Set([

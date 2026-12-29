@@ -524,19 +524,55 @@ async function fetchCachedGlobalView(key, viewName) {
  */
 const LISTE_CUVES_MAX_ROWS = 50;
 
-async function fetchListeCuves(queryName) {
-  const url = `${FORMSOLUTION_API_BASE}/rest/execute/default/${queryName}?firstrow=1&maxrows=${LISTE_CUVES_MAX_ROWS}`;
+/** Réponse rest/execute { columns: [{ name }], results: [[…]] } → objets. */
+async function fetchExecuteRows(path, label) {
   await acquireRequestSlot();
   try {
-    const resp = await fetchWithCookies(url);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status} – ${queryName}`);
+    const resp = await fetchWithCookies(`${FORMSOLUTION_API_BASE}/rest/execute/${path}`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} – ${label}`);
     const data = await resp.json();
-    const names = (data && Array.isArray(data.columns) ? data.columns : []).map((c) => c.name);
-    const results = data && Array.isArray(data.results) ? data.results : [];
-    return results.map((values) => Object.fromEntries(names.map((name, i) => [name, values[i]])));
+    if (!data || !Array.isArray(data.results)) throw new Error(`Réponse inattendue – ${label}`);
+    const names = (Array.isArray(data.columns) ? data.columns : []).map((c) => c.name);
+    return data.results.map((values) => Object.fromEntries(names.map((name, i) => [name, values[i]])));
   } finally {
     releaseRequestSlot();
   }
+}
+
+async function fetchListeCuves(queryName) {
+  return fetchExecuteRows(`default/${queryName}?firstrow=1&maxrows=${LISTE_CUVES_MAX_ROWS}`, queryName);
+}
+
+/**
+ * Référentiels du Monitor, lus directement dans les tables FormSolution (et
+ * non plus dans la vue administration) : parc de véhicules et personnel.
+ * Ils alimentent Store.vehicules / Store.employes, donc l'onglet
+ * Exploitation, le Tableau de bord, les alertes, les tableaux Employés et
+ * Véhicules et les classements. Jamais filtrés par la période.
+ */
+const REFERENTIEL_TABLES = { vehicules: "jtrucks_vehicules", employes: "jtrucks_employes" };
+// gm refuse les pages trop grandes (constaté au-delà de 1000 lignes) : lecture par pages.
+const TABLE_PAGE_ROWS = 1000;
+const TABLE_MAX_PAGES = 50;
+
+async function fetchTableRows(table) {
+  const rows = [];
+  for (let page = 0; page < TABLE_MAX_PAGES; page++) {
+    const first = page * TABLE_PAGE_ROWS + 1;
+    const chunk = await fetchExecuteRows(`_/data/public/${table}?firstrow=${first}&maxrows=${TABLE_PAGE_ROWS}`, table);
+    rows.push(...chunk);
+    if (chunk.length < TABLE_PAGE_ROWS) return rows.map(blankNulls);
+  }
+  throw new Error(`${table} : plus de ${TABLE_MAX_PAGES * TABLE_PAGE_ROWS} lignes`);
+}
+
+/** Les colonnes vides des tables arrivent à null ; le Monitor attend "". */
+function blankNulls(row) {
+  const out = {};
+  Object.entries(row).forEach(([k, v]) => {
+    out[k] = v === null || v === undefined ? "" : v;
+  });
+  return out;
 }
 
 /**
@@ -652,11 +688,17 @@ async function _refreshAllImpl() {
     ["carburation_execution", VIEWS.carburation]
   ];
 
+  // Référentiels (tables) chargés en même temps que les vues.
+  const referentiels = Promise.allSettled([
+    fetchTableRows(REFERENTIEL_TABLES.vehicules),
+    fetchTableRows(REFERENTIEL_TABLES.employes)
+  ]);
+
   try {
     const results = await Promise.allSettled(
       entries.map(([key, name]) => {
-        // Vues jamais filtrées par la période. Administration : référentiel
-        // stable. Voyages temps réel : exception Exploitation. Factures_global :
+        // Vues jamais filtrées par la période. Administration : dossiers
+        // (générateur de rapports ; véhicules et personnel viennent des tables). Voyages temps réel : exception Exploitation. Factures_global :
         // exclusion des voyages déjà facturés. Cuves : KPI de stock (état
         // courant des cuves, liste_des_cuves), cf. getStockCarburant().
         if (CACHED_GLOBAL_VIEW_KEYS.includes(key)) return fetchCachedGlobalView(key, name);
@@ -678,11 +720,16 @@ async function _refreshAllImpl() {
     // Échecs partiels : on garde les sections qui ont répondu et on signale les autres.
     // (commandes_extended — période précédente du KPI Finance — n'est pas
     // signalée : en échec, elle reste vide.)
+    const [vehiculesRes, employesRes] = await referentiels;
+    // Échec d'une des tables : signalé comme le module Administration (dont
+    // dépendent les blocs véhicules / personnel, cf. data-source).
+    const referentielsFailed = vehiculesRes.status === "rejected" || employesRes.status === "rejected";
     const failedLabels = [
       ...new Set(
         entries
           .filter(([key], idx) => key !== "commandes_extended" && results[idx].status === "rejected")
           .map(([key]) => MODULE_LABELS[key] || key)
+          .concat(referentielsFailed ? [MODULE_LABELS.administration] : [])
       )
     ];
 
@@ -716,7 +763,7 @@ async function _refreshAllImpl() {
     if (_refreshQueued && currentPeriodKey() !== startKey) return Store;
 
     Store.data = next;
-    extractEmployesAndVehicules();
+    applyReferentiels(vehiculesRes, employesRes);
     Store.lastRefresh = new Date();
     Store.failedViews = failedLabels;
     Store.loading = false;
@@ -735,103 +782,18 @@ async function _refreshAllImpl() {
   }
 }
 
-function extractEmployesAndVehicules() {
-  const adminData = Store.data.administration || [];
-  let employes = [];
-  let vehicules = [];
-
-  adminData.forEach((item) => {
-    if (Array.isArray(item.tableEmployes)) {
-      employes = employes.concat(item.tableEmployes);
-    }
-    if (Array.isArray(item.tableVehicules)) {
-      vehicules = vehicules.concat(item.tableVehicules);
-    }
-  });
-
-  // Dédupliquer employés par matricule
-  const empMap = new Map();
-  employes.forEach((e) => {
-    const key = e.matricule || e.email || JSON.stringify(e);
-    if (!empMap.has(key)) {
-      empMap.set(key, {
-        ...e, // tous les champs de la fiche (affichés dans le tableau Employés)
-        matricule: e.matricule || "",
-        civilite: e.civilite || "",
-        nom: e.nom || "",
-        prenoms: e.prenoms || "",
-        fonction: e.fonction || "",
-        nui: e.nui || "",
-        telephone: e.telephone || "",
-        lieu_service: e.lieu_service || "",
-        date_embauche: e.date_embauche || "",
-        date_naissance: e.date_naissance || "",
-        lieu_naissance: e.lieu_naissance || "",
-        cni: e.cni || "",
-        email: e.email || "",
-        user_id: e.user_id || "",
-        permis_conduire: e.permis_conduire || ""
-      });
-    }
-  });
-  Store.employes = Array.from(empMap.values());
-
-  // Dédupliquer véhicules : union-find croisé immatriculation / identifiant,
-  // afin qu'une même ressource référencée par son immat dans une fiche et par
-  // son identifiant dans une autre ne soit comptée qu'une fois. Les fiches
-  // sans aucun identifiant sont dédupliquées par empreinte JSON.
-  const norm = (s) => String(s || "").trim().toLowerCase();
-  const fingerprint = (v) => JSON.stringify(v);
-  const parent = Array.from({ length: vehicules.length }, (_, i) => i);
-  const find = (i) => {
-    while (parent[i] !== i) {
-      parent[i] = parent[parent[i]];
-      i = parent[i];
-    }
-    return i;
-  };
-  const union = (a, b) => {
-    const ra = find(a);
-    const rb = find(b);
-    if (ra !== rb) parent[ra] = rb;
-  };
-
-  const vehKeyIndex = new Map();
-  vehicules.forEach((v, i) => {
-    const realKeys = [norm(v.immatriculation), norm(v.identifiant)].filter(Boolean);
-    const allKeys = realKeys.length ? realKeys : [fingerprint(v)];
-    const seen = new Set();
-    for (const k of allKeys) {
-      if (vehKeyIndex.has(k)) {
-        const rep = find(vehKeyIndex.get(k));
-        if (!seen.has(rep)) {
-          union(i, rep);
-          seen.add(rep);
-        }
-      }
-    }
-    const rep = find(i);
-    for (const k of allKeys) vehKeyIndex.set(k, rep);
-  });
-
-  const mergedByRep = new Map();
-  vehicules.forEach((v, i) => {
-    const rep = find(i);
-    if (!mergedByRep.has(rep)) {
-      mergedByRep.set(rep, { ...v });
-    } else {
-      const target = mergedByRep.get(rep);
-      Object.keys(v).forEach((k) => {
-        if (
-          v[k] !== undefined && v[k] !== null && v[k] !== "" &&
-          (target[k] === undefined || target[k] === null || target[k] === "")
-        ) {
-          target[k] = v[k];
-        }
-      });
-    }
-  });
-  Store.vehicules = Array.from(mergedByRep.values());
+/**
+ * Store.vehicules / Store.employes depuis les tables jtrucks_vehicules et
+ * jtrucks_employes (clés primaires immatriculation / matricule : pas de
+ * doublons à fusionner). Table en échec : on garde le dernier chargement
+ * réussi plutôt que de vider le parc ou le personnel ; l'échec est signalé
+ * (module Administration).
+ */
+function applyReferentiels(vehiculesRes, employesRes) {
+  if (vehiculesRes.status === "fulfilled") Store.vehicules = vehiculesRes.value;
+  else console.warn(`Erreur ${REFERENTIEL_TABLES.vehicules}:`, vehiculesRes.reason);
+  if (employesRes.status === "fulfilled") Store.employes = employesRes.value;
+  else console.warn(`Erreur ${REFERENTIEL_TABLES.employes}:`, employesRes.reason);
 }
 
 function getAllVoyages() {
