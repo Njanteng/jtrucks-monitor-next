@@ -22,6 +22,8 @@ export type CurrentUser = {
   /** Groupes, rôles et autorisations FormSolution (identifiants). */
   memberships: string[];
   canEdit: boolean;
+  /** Droit de modifier les dossiers (tâche SetValue) : autorisation TASK_AUTHORIZATION. */
+  canEditDossiers: boolean;
 };
 
 const TTL_MS = 60_000;
@@ -40,6 +42,8 @@ function idsOf(value: unknown): string[] {
 
 /** Autorisation FormSolution qui permet d'écrire dans les tables de données. */
 export const WRITE_AUTHORIZATION = "STUDIO_DATASOURCE_EDIT";
+/** Autorisation FormSolution des tâches planifiées : modifier un dossier depuis le Monitor. */
+export const TASK_AUTHORIZATION = "MANAGE_TASK_EDIT";
 
 function toUser(data: Record<string, unknown>): CurrentUser | null {
   const account = data.account as Record<string, unknown> | undefined;
@@ -55,8 +59,8 @@ function toUser(data: Record<string, unknown>): CurrentUser | null {
     ...idsOf(account.authorizations),
     ...idsOf(data.authorizations),
   ];
-  const canEdit = memberships.some((m) => m.toUpperCase() === WRITE_AUTHORIZATION);
-  return { login, name, memberships: [...new Set(memberships)], canEdit };
+  const has = (a: string) => memberships.some((m) => m.toUpperCase() === a);
+  return { login, name, memberships: [...new Set(memberships)], canEdit: has(WRITE_AUTHORIZATION), canEditDossiers: has(TASK_AUTHORIZATION) };
 }
 
 /** Utilisateur connecté, ou null si la session FormSolution est absente ou expirée. */

@@ -503,6 +503,16 @@ const CACHED_GLOBAL_VIEW_KEYS = ["voyages_temps_reel", "factures_global"];
 const GLOBAL_VIEWS_FULL_RELOAD_MS = 30 * 60 * 1000;
 const _globalViewCache = {};
 
+/**
+ * Après une modification de dossier faite depuis le Monitor (dossier-edit.js) :
+ * la tâche SetValue ne change pas lastUpdate, le delta d-1 ne la verrait pas.
+ * Les caches sont vidés pour que le rechargement relise tout.
+ */
+function invalidateViewCaches() {
+  _periodCache.clear();
+  Object.keys(_globalViewCache).forEach((k) => delete _globalViewCache[k]);
+}
+
 async function fetchCachedGlobalView(key, viewName) {
   const cached = _globalViewCache[key];
   if (cached && Date.now() - cached.loadedAt < GLOBAL_VIEWS_FULL_RELOAD_MS) {

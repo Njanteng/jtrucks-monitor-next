@@ -10,13 +10,23 @@
  * Endpoints du portail (docs : passation « accès aux données FormSolution ») :
  *   lecture    GET    /portal/rest/execute/_/data/public/<table>?firstrow=1&maxrows=N
  *   structure  GET    /portal/rest/datacollection/_/data/public/<table>
- *   vidage     DELETE /portal/rest/execute/_/data/public/<table>
+ *   vidage     DELETE /portal/rest/execute/_/data/public/<table>   (sans corps)
+ *   suppression ciblée
+ *              DELETE /portal/rest/execute/_/data/public/<table>   corps {colonne: valeur, …}
  *   insertion  POST   /portal/rest/execute/data/public/<table>   (sans « _/ »)
  *
- * L'API ne sait ni modifier ni supprimer UNE ligne : rewriteTable() lit toute
- * la table, calcule la nouvelle version, sauvegarde l'ancienne sur disque,
- * vide la table, réinsère, relit pour vérifier, et restaure la sauvegarde si
- * quelque chose échoue. Pas de transaction : réservé aux petites tables.
+ * La suppression ciblée (non documentée, signalée par l'éditeur et vérifiée
+ * sur citizen et gm le 29/12/2026) efface les lignes dont TOUTES les colonnes
+ * données ont ces valeurs. Sans corps ou avec {} elle vide la table :
+ * deleteWhere() refuse donc un filtre vide ou contenant null. Il n'existe pas
+ * de mise à jour : updateRows() supprime chaque ligne par sa clé puis insère
+ * sa nouvelle version, et remet l'ancienne si quelque chose échoue. Seules
+ * les lignes visées sont touchées : le reste de la table ne disparaît jamais,
+ * même un instant.
+ *
+ * rewriteTable() (petites tables) lit toute la table, calcule la nouvelle
+ * version, sauvegarde l'ancienne sur disque, vide la table, réinsère, relit
+ * pour vérifier, et restaure la sauvegarde si quelque chose échoue.
  *
  * Dates (DATETIME) : FormSolution n'accepte en écriture que
  * « AAAA-MM-JJ HH:mm:ss » (avec un « T », l'heure est perdue) et relit
@@ -38,6 +48,9 @@ export type Table = { columns: Column[]; rows: Row[] };
 /** Plus grande table que rewriteTable() accepte de réécrire. */
 const MAX_REWRITE_ROWS = 500;
 const INSERT_CHUNK = 50;
+/** gm refuse les pages de plus de 1000 lignes environ. */
+const PAGE_ROWS = 1000;
+const MAX_PAGES = 50;
 
 export class DataUpstreamError extends Error {
   constructor(
@@ -118,10 +131,10 @@ async function fetchCsrf(s: DataSession): Promise<void> {
  * Appel au portail avec la session de l'utilisateur ; nouveau jeton CSRF une
  * fois si FormSolution le réclame. 401 → DataSessionExpired.
  */
-async function call(s: DataSession, method: string, pathAndQuery: string, body?: unknown): Promise<Response> {
+async function call(s: DataSession, method: string, pathAndQuery: string, body?: unknown, accept = "application/json"): Promise<Response> {
   if (method !== "GET" && !s.csrf) await fetchCsrf(s);
   for (let attempt = 0; ; attempt++) {
-    const headers: Record<string, string> = { Accept: "application/json", Cookie: s.cookie };
+    const headers: Record<string, string> = { Accept: accept, Cookie: s.cookie };
     if (method !== "GET") headers["X-CSRF-Token"] = s.csrf;
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let res: Response;
@@ -148,7 +161,12 @@ async function call(s: DataSession, method: string, pathAndQuery: string, body?:
   }
 }
 
-async function expectOk(res: Response, what: string): Promise<void> {
+/** Appel au portail hors tables (dossiers, tâches) : même session, même CSRF, mêmes erreurs. */
+export function portalCall(s: DataSession, method: string, pathAndQuery: string, opts: { body?: unknown; accept?: string } = {}): Promise<Response> {
+  return call(s, method, pathAndQuery, opts.body, opts.accept);
+}
+
+export async function expectOk(res: Response, what: string): Promise<void> {
   if (res.ok) return;
   if (res.status === 403) throw new DataForbidden(what.charAt(0).toLowerCase() + what.slice(1));
   let detail = "";
@@ -207,6 +225,39 @@ export async function readTable(s: DataSession, table: string, max = MAX_REWRITE
   };
 }
 
+/**
+ * Toute la table, lue par pages de 1000 lignes (tables qui peuvent être
+ * grandes, comme jtrucks_facture). Refuse au-delà de 50 pages.
+ */
+export async function readAllRows(s: DataSession, table: string): Promise<Table> {
+  let columns: Column[] = [];
+  const rows: Row[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const first = page * PAGE_ROWS + 1;
+    const res = await call(s, "GET", `/rest/execute/_/${tablePath(table)}?firstrow=${first}&maxrows=${PAGE_ROWS}`);
+    await expectOk(res, `Lecture de ${table}`);
+    const data = (await res.json()) as { columns?: Column[]; results?: Value[][] };
+    if (!columns.length) columns = Array.isArray(data.columns) ? data.columns.map((c) => ({ name: c.name, type: c.type })) : [];
+    if (!columns.length) throw new DataUpstreamError(`Lecture de ${table} : réponse sans colonnes.`);
+    const results = Array.isArray(data.results) ? data.results : [];
+    for (const values of results) rows.push(normalize(columns, Object.fromEntries(columns.map((c, i) => [c.name, values[i] ?? null]))));
+    if (results.length < PAGE_ROWS) return { columns, rows };
+  }
+  throw new DataUpstreamError(`${table} dépasse ${MAX_PAGES * PAGE_ROWS} lignes : lecture interrompue.`);
+}
+
+/** Lignes d'une requête nommée du Studio (workspace `default`). null si elle n'existe pas. */
+export async function runQuery(s: DataSession, name: string, params: Record<string, string>, max = 50): Promise<Row[] | null> {
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,80}$/.test(name)) throw new Error(`Nom de requête invalide : ${name}`);
+  const q = new URLSearchParams({ ...params, firstrow: "1", maxrows: String(max) });
+  const res = await call(s, "GET", `/rest/execute/default/${name}?${q}`);
+  if (res.status === 404 || res.status === 400) return null;
+  await expectOk(res, `Requête ${name}`);
+  const data = (await res.json()) as { columns?: Column[]; results?: Value[][] };
+  const columns = Array.isArray(data.columns) ? data.columns : [];
+  return (Array.isArray(data.results) ? data.results : []).map((v) => Object.fromEntries(columns.map((c, i) => [c.name, v[i] ?? null])));
+}
+
 export async function tableFields(s: DataSession, table: string): Promise<Field[]> {
   const res = await call(s, "GET", `/rest/datacollection/_/${tablePath(table)}`);
   await expectOk(res, `Structure de ${table}`);
@@ -225,7 +276,20 @@ async function clearTable(s: DataSession, table: string): Promise<void> {
   await expectOk(await call(s, "DELETE", `/rest/execute/_/${tablePath(table)}`), `Vidage de ${table}`);
 }
 
-async function insertRows(s: DataSession, table: string, columns: Column[], rows: Row[]): Promise<void> {
+/**
+ * Supprime les lignes dont toutes les colonnes de `filter` ont ces valeurs.
+ * Un filtre vide viderait la table : refusé, comme une valeur null.
+ */
+export async function deleteWhere(s: DataSession, table: string, filter: Row): Promise<void> {
+  const entries = Object.entries(filter);
+  if (!entries.length) throw new Error(`Suppression dans ${table} sans filtre refusée.`);
+  for (const [k, v] of entries) {
+    if (v === null || v === undefined || v === "") throw new Error(`Suppression dans ${table} : valeur vide pour ${k}, refusée.`);
+  }
+  await expectOk(await call(s, "DELETE", `/rest/execute/_/${tablePath(table)}`, filter), `Suppression dans ${table}`);
+}
+
+export async function insertRows(s: DataSession, table: string, columns: Column[], rows: Row[]): Promise<void> {
   // Noms de colonnes SEULS : gm répond HTTP 500 quand les colonnes de
   // l'insertion portent aussi leur type (constaté le 29/12/2026).
   const names = columns.map((c) => ({ name: c.name }));
@@ -300,6 +364,97 @@ function saveBackup(table: string, before: Table, meta: Record<string, unknown>)
   const file = path.join(dir, `${stamp}_${table}.json`);
   writeFileSync(file, JSON.stringify({ table, host: TARGET_HOST, savedAt: new Date().toISOString(), ...meta, ...before }, null, 1));
   return file;
+}
+
+/* ───────── Mise à jour de lignes précises ───────── */
+
+export type UpdateResult = { table: string; before: Row[]; after: Row[]; backup: string };
+
+/** Clé d'une ligne (colonnes de la clé primaire) → texte comparable. */
+function keyOf(keys: string[], row: Row): string {
+  return JSON.stringify(keys.map((k) => row[k] ?? null));
+}
+
+/**
+ * Remplace des lignes existantes (repérées par la clé primaire de la table)
+ * par leur nouvelle version : suppression ciblée puis insertion, ligne par
+ * ligne pour la suppression, par paquets pour l'insertion. `before` =
+ * version actuelle de ces lignes (lue juste avant, sert à la restauration et
+ * à la sauvegarde sur disque). Relit ensuite les lignes pour vérifier ; en
+ * cas d'échec, remet les anciennes versions et lève RewriteError.
+ */
+export async function updateRows(
+  s: DataSession,
+  table: string,
+  fields: Field[],
+  before: Row[],
+  after: Row[],
+  meta: Record<string, unknown> = {},
+  /** Colonnes qui identifient une ligne, si la table n'a pas de clé primaire déclarée. */
+  keyColumns?: string[],
+): Promise<UpdateResult> {
+  const keys = keyColumns?.length ? keyColumns : fields.filter((f) => f.primaryKey).map((f) => f.name);
+  if (!keys.length) throw new InvalidRows(`${table} n'a pas de clé primaire : mise à jour impossible.`);
+  if (before.length !== after.length) throw new InvalidRows(`${table} : ${before.length} lignes à remplacer, ${after.length} fournies.`);
+  const beforeKeys = before.map((r) => keyOf(keys, r));
+  after.forEach((r, i) => {
+    if (keyOf(keys, r) !== beforeKeys[i]) throw new InvalidRows(`${table} : la clé de la ligne ${i + 1} a changé.`);
+    // Seules les valeurs modifiées sont contrôlées : une ancienne ligne déjà
+    // hors des règles de la table (vide obligatoire…) ne bloque pas l'écriture.
+    for (const f of fields) {
+      const v = r[f.name] ?? null;
+      if (v === (before[i][f.name] ?? null)) continue;
+      const err = checkValue(f, v);
+      if (err) throw new InvalidRows(`${table}, ligne ${beforeKeys[i]} : ${err}`);
+    }
+  });
+  const columns: Column[] = fields.map((f) => ({ name: f.name, type: f.type }));
+  const backup = saveBackup(table, { columns, rows: before }, { ...meta, partial: true });
+  if (!before.length) return { table, before, after, backup };
+
+  const filterOf = (r: Row) => Object.fromEntries(keys.map((k) => [k, r[k] ?? null]));
+  let deleted = 0;
+  try {
+    for (const r of before) {
+      await deleteWhere(s, table, filterOf(r));
+      deleted++;
+    }
+    await insertRows(s, table, columns, after);
+    const check = await readAllRows(s, table);
+    const wanted = new Set(beforeKeys);
+    const found = check.rows.filter((r) => wanted.has(keyOf(keys, r)));
+    if (!sameRows(columns, found, after)) throw new Error(`${table} : lignes relues différentes de celles écrites`);
+    return { table, before, after, backup };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    if (err instanceof DataForbidden && deleted === 0) throw new DataForbidden(err.what, " Aucune donnée n'a été modifiée.");
+    const restored = await restoreRows(s, table, fields, before, keys);
+    console.error(`[formsolution-data] mise à jour de ${table} échouée (${reason}) ; restauration ${restored ? "OK" : "ÉCHOUÉE"} ; sauvegarde ${backup}`);
+    throw new RewriteError(
+      restored
+        ? `Écriture dans ${table} impossible (${reason}). Les lignes ont été remises dans leur état d'origine.`
+        : `Écriture dans ${table} impossible (${reason}) et la restauration a échoué : sauvegarde ${path.basename(backup)}.`,
+      restored,
+      backup,
+    );
+  }
+}
+
+/** Remet ces lignes dans leur version `rows` (supprime ce qui porte leur clé, puis réinsère). */
+export async function restoreRows(s: DataSession, table: string, fields: Field[], rows: Row[], keyColumns?: string[]): Promise<boolean> {
+  const keys = keyColumns?.length ? keyColumns : fields.filter((f) => f.primaryKey).map((f) => f.name);
+  if (!keys.length) return false;
+  const columns: Column[] = fields.map((f) => ({ name: f.name, type: f.type }));
+  try {
+    for (const r of rows) await deleteWhere(s, table, Object.fromEntries(keys.map((k) => [k, r[k] ?? null])));
+    await insertRows(s, table, columns, rows);
+    const check = await readAllRows(s, table);
+    const wanted = new Set(rows.map((r) => keyOf(keys, r)));
+    return sameRows(columns, check.rows.filter((r) => wanted.has(keyOf(keys, r))), rows);
+  } catch (err) {
+    console.error(`[formsolution-data] restauration de lignes de ${table} :`, err);
+    return false;
+  }
 }
 
 /* ───────── Réécriture complète ───────── */

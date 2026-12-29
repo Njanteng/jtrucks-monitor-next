@@ -125,6 +125,39 @@ classeur de l'analyste n'était qu'un exemple.
     `/rest/auth/me` et ne peuvent donc pas servir.
   - En local (localhost), tout le monde peut éditer tant que la liste est
     vide.
+- **Facturation dans le Monitor** (29/12/2026) : reprise du module
+  FormPublisher « JTrucks_facturation » (projet 18399), panneau « Établir une
+  facture » de l'onglet Facturation.
+  - Types Globale (-G), Avance (-A), Solde (-S, reprend le numéro de
+    l'avance), Avoir (-AV), Pro-forma (-P, prospect numéroté sur « Clients
+    Divers ») ; brouillon puis émission par son auteur, sans validation.
+  - Tables : `jtrucks_factures_emises` (en-tête + contenu JSON, 20 000
+    caractères), `jtrucks_facture` (lignes réservées `BROUILLON-<id>` puis
+    marquées de la référence), `clients` / `liste_clients_gm` (compteurs),
+    `banques` / `gm_db_coordonnes_bancaires`, `jtrucks_unites`,
+    `jtrucks_caisse` (requête `jtrucks_verification_piece`).
+  - FormSolution supprime une partie d'une table avec
+    `DELETE /rest/execute/_/data/public/<t>` et un corps `{colonne: valeur}`
+    (non documenté ; sans corps la table est vidée). Les modifications de
+    lignes passent par `updateRows` : suppression ciblée puis insertion,
+    ancienne version remise en cas d'échec.
+  - Pas de QR code sur le PDF (le module en avait un).
+- **Modifier un dossier depuis le Monitor** (29/12/2026, branche
+  `modification-dossiers`) : bouton « Modifier le dossier » du panneau de
+  détail d'une ligne (toute vue dont les lignes ont un `uuid`).
+  - Tâche planifiée FormSolution `set_value_parametrable` (action SetValue,
+    créée par l'utilisateur), un appel par champ :
+    `POST /portal/rest/task/set_value_parametrable/execute?file_name=<n°>&path=A|B|c&value=..&type=..`
+    avec le jeton CSRF. `type` devient l'attribut `class` du champ : le
+    Monitor renvoie la classe lue dans le datastore (sinon `class="integer"`).
+  - La tâche ne change ni l'étape ni `lastUpdate` : après une modification le
+    Monitor vide ses caches de vues (`invalidateViewCaches`) et recharge tout.
+  - Copie `FS|JTrucks…` (lue par les vues) modifiée avec le champ ; contrôle
+    de l'ancienne valeur (conflit si le dossier a changé), relecture, remise
+    des anciennes valeurs en cas d'échec ; journal
+    `jtrucks_modifications_dossiers` (créée sur gm et citizen).
+  - Dossiers terminés et non archivés ; droit `MANAGE_TASK_EDIT` ; aucun
+    recalcul (les champs numériques voisins sont signalés).
 - Le panneau figé « Rapport de consommation » de l'onglet Carburation a été
   retiré.
 
