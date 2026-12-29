@@ -226,12 +226,15 @@ async function clearTable(s: DataSession, table: string): Promise<void> {
 }
 
 async function insertRows(s: DataSession, table: string, columns: Column[], rows: Row[]): Promise<void> {
+  // Noms de colonnes SEULS : gm répond HTTP 500 quand les colonnes de
+  // l'insertion portent aussi leur type (constaté le 29/12/2026).
+  const names = columns.map((c) => ({ name: c.name }));
   for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
     const results = rows.slice(i, i + INSERT_CHUNK).map((r) => {
       const row = normalize(columns, { ...r });
       return columns.map((c) => row[c.name] ?? null);
     });
-    await expectOk(await call(s, "POST", `/rest/execute/${tablePath(table)}`, { columns, results }), `Insertion dans ${table}`);
+    await expectOk(await call(s, "POST", `/rest/execute/${tablePath(table)}`, { columns: names, results }), `Insertion dans ${table}`);
   }
 }
 
