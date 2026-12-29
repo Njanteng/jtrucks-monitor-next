@@ -18,8 +18,10 @@
  *   (6)  Écart pompiste   = (3) − (5)              (total seulement)
  *   (10) Stock fermeture  = (9)
  *   (11) Écart théorique  = (10) + (3) + (4) − (2) − (7)
- * « Clôturer la journée » écrit la clôture côté serveur puis télécharge le
- * PDF du rapport tel qu'il était affiché (lib/rapport-journalier.ts).
+ * « Clôturer la journée » écrit la clôture côté serveur, avec la session
+ * FormSolution de l'utilisateur (droit STUDIO_DATASOURCE_EDIT requis, sinon
+ * FormSolution refuse), puis télécharge le PDF du rapport tel qu'il était
+ * affiché (lib/rapport-journalier.ts).
  */
 
 const RJ_API = "/api/carburation/rapport-journalier";
@@ -296,8 +298,7 @@ function rjRenderMessages(r) {
   const closeBtn = document.getElementById("btn-rj-cloturer");
   if (closeBtn) {
     const s = RapportJournalierState;
-    closeBtn.disabled = !s.etat || s.closing || r.erreurs.length > 0 || !(s.user && s.user.canClose);
-    closeBtn.title = s.user && !s.user.canClose ? "Vous n'êtes pas autorisé à clôturer la journée." : "";
+    closeBtn.disabled = !s.etat || s.closing || r.erreurs.length > 0;
   }
 }
 
