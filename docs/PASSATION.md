@@ -125,6 +125,23 @@ classeur de l'analyste n'était qu'un exemple.
     `/rest/auth/me` et ne peuvent donc pas servir.
   - En local (localhost), tout le monde peut éditer tant que la liste est
     vide.
+- **Facturation dans le Monitor** (29/12/2026) : reprise du module
+  FormPublisher « JTrucks_facturation » (projet 18399), panneau « Établir une
+  facture » de l'onglet Facturation.
+  - Types Globale (-G), Avance (-A), Solde (-S, reprend le numéro de
+    l'avance), Avoir (-AV), Pro-forma (-P, prospect numéroté sur « Clients
+    Divers ») ; brouillon puis émission par son auteur, sans validation.
+  - Tables : `jtrucks_factures_emises` (en-tête + contenu JSON, 20 000
+    caractères), `jtrucks_facture` (lignes réservées `BROUILLON-<id>` puis
+    marquées de la référence), `clients` / `liste_clients_gm` (compteurs),
+    `banques` / `gm_db_coordonnes_bancaires`, `jtrucks_unites`,
+    `jtrucks_caisse` (requête `jtrucks_verification_piece`).
+  - FormSolution supprime une partie d'une table avec
+    `DELETE /rest/execute/_/data/public/<t>` et un corps `{colonne: valeur}`
+    (non documenté ; sans corps la table est vidée). Les modifications de
+    lignes passent par `updateRows` : suppression ciblée puis insertion,
+    ancienne version remise en cas d'échec.
+  - Pas de QR code sur le PDF (le module en avait un).
 - Le panneau figé « Rapport de consommation » de l'onglet Carburation a été
   retiré.
 

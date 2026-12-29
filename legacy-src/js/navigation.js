@@ -147,6 +147,8 @@ function switchTab(tabId, opts = {}) {
   document.title = `${TAB_LABELS[tabId]} · JTrucks Monitor`;
   // Rapport journalier carburant : état des cuves lu à la première ouverture de l'onglet.
   if (tabId === "carburation" && typeof loadRapportJournalier === "function") loadRapportJournalier();
+  // Factures du Monitor : lues à la première ouverture de l'onglet Facturation.
+  if (tabId === "facturation" && typeof loadFactures === "function") loadFactures();
 
   document.querySelectorAll(".period-pill").forEach((el) => {
     el.textContent = currentPeriod;

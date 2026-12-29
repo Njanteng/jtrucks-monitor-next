@@ -16,7 +16,8 @@ npm test           # build + tests E2E (Playwright, faux FormSolution inclus)
 
 Le Monitor n'a plus de base à lui : les rapports enregistrés et le rapport
 journalier carburant sont dans des tables **FormSolution**
-(`jtrucks_reports`, `reservoirs_carburant`, `voies_consommation_carburant`),
+(`jtrucks_reports`, `reservoirs_carburant`, `voies_consommation_carburant`,
+`jtrucks_factures_emises`, `jtrucks_facture`, table clients),
 lues et écrites avec la session de l'utilisateur. Il garde seulement, sur
 disque, une sauvegarde JSON de chaque table avant de la réécrire
 (`${DATA_DIR}/sauvegardes`) : le dossier `/data` doit donc rester un volume
@@ -43,6 +44,7 @@ dans le volume `monitor-data`, sont conservées).
 | `app/api/logout` | Efface les cookies de session |
 | `app/global-not-found.tsx` | **Page 404** de toute adresse inconnue (statut HTTP 404, mode sombre, bouton « Retour au tableau de bord » si connecté, sinon « Retour à la connexion ») |
 | `app/api/reports` | Rapports enregistrés, dans la table FormSolution `jtrucks_reports` (`lib/reports-store.ts`) : lecture pour tout compte connecté, écriture avec le droit `STUDIO_DATASOURCE_EDIT` ; les 6 modèles fournis (`lib/report-templates.ts`) y sont écrits la première fois qu'un compte autorisé ouvre la liste |
+| `app/api/factures` | Factures établies dans le Monitor (`lib/factures.ts`, écran `legacy-src/js/factures.js`, onglet Facturation) : Globale, Avance, Solde, Avoir, Pro-forma. Brouillon (en-tête + contenu JSON dans `jtrucks_factures_emises`, lignes de `jtrucks_facture` réservées `BROUILLON-<id>`) puis émission par son auteur : numéro du module (compteur du client dans `clients` ou `liste_clients_gm`, ex. `004/26/GUI/-G`), lignes marquées de la référence, PDF personnalisable sur le papier à en-tête. Avance versée en caisse : pièce contrôlée dans `jtrucks_caisse`. Écriture ligne à ligne (suppression ciblée + insertion, `updateRows` de `lib/formsolution-data.ts`), droit `STUDIO_DATASOURCE_EDIT` |
 | `app/api/carburation/rapport-journalier` | Rapport journalier carburant : GET lit `reservoirs_carburant` et `voies_consommation_carburant`, POST clôture la journée, avec la session FormSolution de l'utilisateur (droit `STUDIO_DATASOURCE_EDIT` requis pour écrire, aucun identifiant côté serveur) — `lib/rapport-journalier.ts`, réécriture sûre des tables par `lib/formsolution-data.ts`, sauvegardes dans `${DATA_DIR}/sauvegardes` |
 | `app/api/[...path]` | Proxy FormSolution **GET en liste blanche** (`rest/view/*/query`, `rest/auth/me`) |
 | `legacy/*.html` | Markup d'origine des pages |

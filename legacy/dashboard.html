@@ -910,6 +910,24 @@
               <i class="bi bi-table" aria-hidden="true"></i> Rapports
             </button>
           </div>
+          <!-- ════ ÉTABLISSEMENT DES FACTURES (factures.js, lib/factures.ts) ════ -->
+          <div class="panel" id="panel-factures">
+            <div class="panel__header">
+              <div>
+                <div class="panel__title">Établir une facture</div>
+                <div class="panel__subtitle" id="fc-info">Brouillons et factures émises depuis le Monitor</div>
+              </div>
+              <div class="panel__actions">
+                <button type="button" class="btn-refresh" id="btn-fc-refresh" title="Relire les factures et les tables">
+                  <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Actualiser
+                </button>
+                <button type="button" class="btn-refresh" id="btn-fc-nouvelle" hidden>
+                  <i class="bi bi-plus-lg" aria-hidden="true"></i> Nouvelle facture
+                </button>
+              </div>
+            </div>
+            <div class="panel__body" id="fc-body"></div>
+          </div>
           <div class="kpi-grid" id="kpi-facturation" data-skel-count="4" data-skel-variant="detail" data-source="Facturation"></div>
           <div class="panel" data-source="Facturation">
             <div class="panel__header"><div><div class="panel__title">Montant facturé - Évolution</div><div class="panel__subtitle">Histogramme, une barre par jour (piloté par le filtre de dates)</div></div></div>

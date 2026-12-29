@@ -11,6 +11,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   initReports();
   initApps();
   initRapportJournalier();
+  initFactures();
   initExploitation();
   initModals();
   initLoadingUI();
