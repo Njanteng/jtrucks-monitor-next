@@ -4,8 +4,8 @@
  * panneau #panel-rapport-journalier) — reprend le formulaire papier.
  * ══════════════════════════════════════════════════════════════════
  * État lu par /api/carburation/rapport-journalier dans les tables
- * FormSolution reservoirs_carburant (réservoirs « Interne ») et
- * voies_consommation_carburant (voies « POMPE ») :
+ * FormSolution jtrucks_reservoirs_carburant (réservoirs « Interne ») et
+ * jtrucks_voies_consommation_carburant (voies « POMPE ») :
  *   (2) Stock d'ouverture      = stock_fermeture
  *   (3) Qté ordonnée consommée = qte_ordonnee_consommee
  *   (4) Qté consommée (vanne)  = vanne
@@ -207,7 +207,7 @@ function computeRapportJournalier(etat = RapportJournalierState.etat, s = Rappor
   if (last && s.date && s.date <= last.date) {
     alertes.push(`La journée du ${rapportFrDate(last.date)} a déjà été clôturée${last.by ? ` par ${last.by}` : ""}.`);
   }
-  if (!reservoirs.length) erreurs.push("Aucun réservoir interne trouvé dans la table reservoirs_carburant.");
+  if (!reservoirs.length) erreurs.push("Aucun réservoir interne trouvé dans la table jtrucks_reservoirs_carburant.");
 
   return {
     date: s.date,
@@ -431,7 +431,7 @@ function rjRenderPompes(r) {
   });
   return rjEl("div", { class: "data-table-wrap" }, rjEl("table", { class: "data-table rj-pompes" }, [
     rjEl("thead", {}, rjEl("tr", {}, [rjEl("th", { text: "Pompe" }), rjEl("th", { class: "cell-num", text: "Index début" }), rjEl("th", { class: "cell-num", text: "Index fin" }), rjEl("th", { class: "cell-num", text: "Litres au compteur" })])),
-    rjEl("tbody", {}, rows.length ? rows : rjEl("tr", {}, rjEl("td", { colspan: 4, text: "Aucune pompe dans la table voies_consommation_carburant." })))
+    rjEl("tbody", {}, rows.length ? rows : rjEl("tr", {}, rjEl("td", { colspan: 4, text: "Aucune pompe dans la table jtrucks_voies_consommation_carburant." })))
   ]));
 }
 
@@ -685,7 +685,7 @@ async function generateRapportJournalierPdf(r = computeRapportJournalier(), { fi
     numericCols: [1, 3]
   };
   if (!r.pompes.length) {
-    table(["Données", "", "", ""], [[{ content: t("Aucune pompe dans la table voies_consommation_carburant."), colSpan: 4 }]], pompeOpts);
+    table(["Données", "", "", ""], [[{ content: t("Aucune pompe dans la table jtrucks_voies_consommation_carburant."), colSpan: 4 }]], pompeOpts);
   }
   for (let k = 0; k < r.pompes.length; k += 2) {
     const pair = r.pompes.slice(k, k + 2);

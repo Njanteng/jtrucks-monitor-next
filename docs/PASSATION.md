@@ -133,8 +133,8 @@ classeur de l'analyste n'était qu'un exemple.
     Divers ») ; brouillon puis émission par son auteur, sans validation.
   - Tables : `jtrucks_factures_emises` (en-tête + contenu JSON, 20 000
     caractères), `jtrucks_facture` (lignes réservées `BROUILLON-<id>` puis
-    marquées de la référence), `clients` / `liste_clients_gm` (compteurs),
-    `banques` / `gm_db_coordonnes_bancaires`, `jtrucks_unites`,
+    marquées de la référence), `jtrucks_clients` (ou `clients` / `liste_clients_gm`) (compteurs),
+    `jtrucks_banques` (ou `banques` / `gm_db_coordonnes_bancaires`), `jtrucks_unites`,
     `jtrucks_caisse` (requête `jtrucks_verification_piece`).
   - FormSolution supprime une partie d'une table avec
     `DELETE /rest/execute/_/data/public/<t>` et un corps `{colonne: valeur}`

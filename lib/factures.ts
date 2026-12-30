@@ -14,11 +14,12 @@
  *                            numero_facture vide. Un brouillon la réserve :
  *                            facturee = vrai, numero_facture = « BROUILLON-<id> » ;
  *                            l'émission y met la référence de la facture.
- *   clients / liste_clients_gm
+ *   jtrucks_clients / clients / liste_clients_gm
  *                            compteurs de numéros par client et par type
  *                            (compteur_facture_globale, _avance, _avoir,
  *                            _proforma) : le premier des deux noms qui existe.
- *   banques / gm_db_coordonnes_bancaires   banque + RIB (idem).
+ *   jtrucks_banques / banques / gm_db_coordonnes_bancaires   banque + RIB (idem).
+ *                            (gm a renommé ses tables jtrucks_… le 30/12/2026)
  *   jtrucks_unites           unités proposées.
  *   jtrucks_caisse           contrôle de la pièce de caisse d'une avance
  *                            (requête nommée jtrucks_verification_piece).
@@ -57,8 +58,8 @@ export const FACTURES_TABLE = "jtrucks_factures_emises";
 export const LIGNES_TABLE = "jtrucks_facture";
 const CAISSE_TABLE = "jtrucks_caisse";
 const UNITES_TABLE = "jtrucks_unites";
-const CLIENT_TABLES = ["clients", "liste_clients_gm"];
-const BANQUE_TABLES = ["banques", "gm_db_coordonnes_bancaires"];
+const CLIENT_TABLES = ["jtrucks_clients", "clients", "liste_clients_gm"];
+const BANQUE_TABLES = ["jtrucks_banques", "banques", "gm_db_coordonnes_bancaires"];
 const VERIF_PIECE_QUERY = "jtrucks_verification_piece";
 const CLIENTS_DIVERS = "Clients Divers";
 

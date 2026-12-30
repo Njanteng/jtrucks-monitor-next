@@ -3,10 +3,11 @@
  * FormSolution et clôture de la journée.
  *
  * Tables (état courant, sans historique) :
- *   reservoirs_carburant          id, qte_courante, stock_fermeture,
- *                                 qte_ordonnee_consommee, vanne, capacite, type
- *   voies_consommation_carburant  id, compteur_courant, compteur_precedent,
- *                                 type, lieu_usage
+ *   jtrucks_reservoirs_carburant          id, qte_courante, stock_fermeture,
+ *                                         qte_ordonnee_consommee, vanne, capacite, type
+ *   jtrucks_voies_consommation_carburant  id, compteur_courant, compteur_precedent,
+ *                                         type, lieu_usage
+ * (sans le préfixe jtrucks_ sur les serveurs qui ont gardé les anciens noms)
  *
  * Seuls les réservoirs de type « Interne » (cuves, fûts) et les voies de type
  * « POMPE » entrent dans le rapport. Les calculs affichés (stock théorique,
@@ -26,6 +27,7 @@ import {
   RewriteError,
   backupDir,
   readTable,
+  resolveTable,
   restore,
   rewriteTable,
   type DataSession,
@@ -33,8 +35,10 @@ import {
   type RewriteResult,
 } from "./formsolution-data";
 
-export const RESERVOIRS_TABLE = "reservoirs_carburant";
-export const VOIES_TABLE = "voies_consommation_carburant";
+/** Noms possibles, dans l'ordre : gm a renommé ses tables jtrucks_… le 30/12/2026. */
+export const RESERVOIRS_TABLES = ["jtrucks_reservoirs_carburant", "reservoirs_carburant"];
+export const VOIES_TABLES = ["jtrucks_voies_consommation_carburant", "voies_consommation_carburant"];
+const tablesOf = (s: DataSession) => Promise.all([resolveTable(s, RESERVOIRS_TABLES), resolveTable(s, VOIES_TABLES)]);
 export const CLOTURE_KIND = "cloture-carburation";
 const CLOTURE_SUFFIX = "_cloture-carburation.json";
 
@@ -88,6 +92,7 @@ function etatOf(reservoirs: Row[], voies: Row[]): Etat {
 }
 
 export async function lireEtat(s: DataSession): Promise<Etat> {
+  const [RESERVOIRS_TABLE, VOIES_TABLE] = await tablesOf(s);
   const [reservoirs, voies] = await Promise.all([readTable(s, RESERVOIRS_TABLE), readTable(s, VOIES_TABLE)]);
   return etatOf(reservoirs.rows, voies.rows);
 }
@@ -200,6 +205,7 @@ export async function cloturer(
   enCours = true;
   try {
     const meta = { kind: CLOTURE_KIND, by, closedAt: new Date().toISOString(), rapport: input };
+    const [RESERVOIRS_TABLE, VOIES_TABLE] = await tablesOf(s);
     const voies = await readTable(s, VOIES_TABLE);
     const canonVoies = JSON.stringify(voies.rows);
 

@@ -258,6 +258,29 @@ export async function runQuery(s: DataSession, name: string, params: Record<stri
   return (Array.isArray(data.results) ? data.results : []).map((v) => Object.fromEntries(columns.map((c, i) => [c.name, v[i] ?? null])));
 }
 
+/**
+ * Premier des noms qui désigne une table existante sur ce serveur. gm a
+ * renommé ses tables avec le préfixe jtrucks_ (constaté le 30/12/2026) ;
+ * citizen peut garder les anciens noms. Résultat gardé par serveur.
+ */
+const resolvedTables = new Map<string, string>();
+export async function resolveTable(s: DataSession, names: string[]): Promise<string> {
+  const key = `${TARGET_HOST}|${names.join(",")}`;
+  const hit = resolvedTables.get(key);
+  if (hit) return hit;
+  for (const name of names) {
+    try {
+      await tableFields(s, name);
+    } catch (err) {
+      if (err instanceof DataSessionExpired || err instanceof DataForbidden) throw err;
+      continue; // table absente (HTTP 400) : nom suivant
+    }
+    resolvedTables.set(key, name);
+    return name;
+  }
+  throw new DataUpstreamError(`Aucune des tables ${names.join(" / ")} n'existe sur ${TARGET_HOST}.`, 502);
+}
+
 export async function tableFields(s: DataSession, table: string): Promise<Field[]> {
   const res = await call(s, "GET", `/rest/datacollection/_/${tablePath(table)}`);
   await expectOk(res, `Structure de ${table}`);
