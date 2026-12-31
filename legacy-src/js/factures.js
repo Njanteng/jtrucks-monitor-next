@@ -465,7 +465,10 @@ function loadFactures(force = false) {
       s.user = data.user;
       s.source = data.source || "";
       s.loaded = true;
+      s.loadedAt = Date.now();
       if (s.suiviId && !fcFacture(s.suiviId)) s.suiviId = null;
+      // Mêmes chiffres de facturation partout (KPI, tableau de bord, alertes).
+      if (typeof fmRefreshViews === "function") fmRefreshViews();
     })
     .catch((e) => {
       s.error = e.message || "Chargement impossible.";
@@ -499,6 +502,8 @@ async function fcLoadResume() {
   } finally {
     s.resumeLoading = false;
     renderFactures();
+    // Alerte « lignes à facturer anciennes ».
+    if (typeof recomputeAlerts === "function" && Store.data && !Store.loading) recomputeAlerts();
   }
 }
 

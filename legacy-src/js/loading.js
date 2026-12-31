@@ -118,8 +118,9 @@ const Skeleton = (() => {
 /**
  * Modules dont l'échec n'est signalé que sur leur propre page (blocs « Données
  * indisponibles »), ni dans le bandeau ni dans le statut de la barre latérale :
- * la vue FormSolution jtrucks_factures_periode a été supprimée (déc. 2026).
- * Vider cette liste quand la vue facturation sera rétablie.
+ * Facturation = factures du Monitor (/api/factures), dont le panneau affiche
+ * déjà sa propre erreur ; un utilisateur sans droits de facturation n'est pas
+ * alerté partout.
  */
 const QUIET_FAILURES = ["Facturation"];
 

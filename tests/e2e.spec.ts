@@ -7,6 +7,8 @@ declare const Store: any;
 declare const computeAlerts: any;
 declare const recomputeAlerts: () => void;
 declare const ColumnManager: any;
+declare const FacturesState: any;
+declare const PeriodState: any;
 
 // Chaque test utilise sa propre "IP" (x-forwarded-for) pour isoler le limiteur de débit.
 let n = 0;
@@ -249,15 +251,57 @@ test("échec partiel : bandeau, statut « Données partielles », puis Réessaye
   await expect(page.locator("#kpi-caisse")).not.toHaveClass(/is-unavailable/);
 });
 
-test("échec Facturation (vue supprimée) : signalé seulement sur sa page", async ({ page, request }) => {
-  await request.get(`${MOCK}/config?fail=jtrucks_factures_periode`);
+test("échec Facturation (factures du Monitor illisibles) : signalé seulement sur sa page", async ({ page, request }) => {
+  await request.get(`${MOCK}/config?fail=jtrucks_factures_emises`);
   await openApp(page);
   await expect(page.locator("#partial-banner")).toBeHidden();
   await expect(statusText(page)).toContainText(/Mis à jour à/);
   await expect(page.locator('#app-summary-grid [data-tab="facturation"] .app-summary-card__metric-value').first()).toHaveText("—");
   await expect(page.locator("#tab-dashboard .block-state")).toHaveCount(0);
-  await expect(page.locator("#tab-facturation .block-state")).toHaveCount(3); // KPI, graphique, tableau
+  await expect(page.locator("#kpi-facturation")).toHaveClass(/is-unavailable/);
+  await expect(page.locator("#fc-body .block-state")).toHaveCount(1); // panneau des factures : erreur et « Réessayer »
   await request.get(`${MOCK}/config?fail=`);
+});
+
+test("facturation recalculée sur les factures du Monitor (KPI, carte, Finance, alertes)", async ({ page }) => {
+  await openApp(page);
+  const res = await page.evaluate(() => {
+    const w = window as any;
+    const day = (n: number) => w.fmDayKey(new Date(Date.now() + n * 86400000));
+    const f = (id: number, type: string, statut: string, net: number, emission: number, echeance: number) => ({
+      id, reference: `00${id}/26/GUI/-G`, type, statut, client: "GUINNESS", codeClient: "GUI", factureLiee: "",
+      totaux: { net_a_payer: net }, dateEcheance: day(echeance), createdBy: "demo", createdAt: day(emission) + "T08:00:00Z",
+      emittedBy: "demo", emittedAt: day(emission) + "T09:00:00Z", contenu: {},
+    });
+    FacturesState.factures = [
+      f(1, "Globale", "EMISE", 1000, 0, 30), // non payée
+      f(2, "Globale", "EMISE", 500, -40, -35), // échue depuis 35 j : critique, payée en partie
+      f(3, "Avance", "EMISE", 300, -2, 28), // payée
+      f(4, "Globale", "REJETEE", 800, -1, 29), // rejetée
+      f(5, "Proforma", "EMISE", 9999, 0, 30), // pro-forma : ignorée
+      f(6, "Globale", "BROUILLON", 9999, 0, 30), // brouillon : ignoré
+      f(7, "Globale", "EMISE", 700, -200, -170), // hors période (Aujourd'hui… 7 jours) mais alerte
+    ];
+    FacturesState.suivi = { disponible: true, evenements: [
+      { id: 1, facture_id: 2, type: "PAIEMENT", date: day(-1), montant: 200 },
+      { id: 2, facture_id: 3, type: "PAIEMENT", date: day(-1), montant: 300 },
+    ] };
+    FacturesState.loaded = true;
+    PeriodState.label = "7 derniers jours";
+    PeriodState.customFrom = PeriodState.customTo = null;
+    w.fmSyncStore();
+    const k = w.fmKpis(Store.data.factures);
+    const alerts = computeAlerts().filter((a: any) => a.type === "facturation").map((a: any) => `${a.rule}:${a.ref}:${a.severity}`).sort();
+    return { periode: Store.data.factures.length, toutes: Store.data.factures_global.length, emises: k.emises.montant, paye: k.paye.montant, reste: k.reste.montant, echues: k.echues.montant, finance: w.computeFinances().factTTC, alerts };
+  });
+  expect(res.periode).toBe(3); // 1, 3, 4 (la 2 est émise il y a 40 j, la 7 il y a 200 j)
+  expect(res.toutes).toBe(5); // sans pro-forma ni brouillon
+  expect(res.emises).toBe(1300); // 1 + 3, rejetée exclue
+  expect(res.paye).toBe(300);
+  expect(res.reste).toBe(1000);
+  expect(res.echues).toBe(0);
+  expect(res.finance).toBe(1300);
+  expect(res.alerts).toEqual(["facture_non_payee:002/26/GUI/-G:danger", "facture_non_payee:007/26/GUI/-G:danger", "facture_refusee:004/26/GUI/-G:danger"]);
 });
 
 test("échec total : statut « Échec », notification avec Réessayer", async ({ page, request }) => {
@@ -765,12 +809,17 @@ async function seedAlertData(page: Page, extra: Record<string, unknown> = {}) {
       { numero_voyage: "V-ANN", statut: "ANNULEE", date_depart_effectif: iso(300 * H) }, // annulé : ignoré
       { numero_voyage: "V-FIN", statut: "TERMINE", date_depart_effectif: iso(300 * H), date_retour_effectif: iso(290 * H) }, // terminé : ignoré
     ];
+    // Factures du Monitor (lignes de factures-metrics.js).
+    const day = (ms: number) => iso(ms).slice(0, 10);
+    const fac = (reference: string, client: string, _etat: string, emission: number, echeance: number, reste: number) => ({
+      reference, client, _etat, date_emission: day(emission), date_echeance: day(echeance), reste, echue: _etat !== "payee" && _etat !== "rejetee" && echeance > 0,
+    });
     Store.data.factures_global = [
-      { numero_facture: "F-1", statut_paiement: "REFUSE", client_nom: "ACME", date_facture: iso(2 * D) }, // critique
-      { numero_facture: "F-2", statut_paiement: "EN ATTENTE", client_nom: "BETA", date_facture: iso(35 * D) }, // avertissement
-      { numero_facture: "F-3", statut_paiement: "EN ATTENTE", client_nom: "GAMMA", date_facture: iso(65 * D) }, // critique
-      { numero_facture: "F-4", statut_paiement: "EN ATTENTE", client_nom: "DELTA", date_facture: iso(5 * D) }, // trop récente
-      { numero_facture: "F-5", statut_paiement: "PAYE", client_nom: "EPSILON", date_facture: iso(90 * D) }, // payée
+      fac("F-1", "ACME", "rejetee", 2 * D, -28 * D, 0), // critique
+      fac("F-2", "BETA", "non_payee", 35 * D, 5 * D, 1000), // échue depuis 5 j : avertissement
+      fac("F-3", "GAMMA", "partielle", 95 * D, 65 * D, 500), // échue depuis 65 j : critique
+      fac("F-4", "DELTA", "non_payee", 5 * D, -25 * D, 1000), // pas encore échue
+      fac("F-5", "EPSILON", "payee", 90 * D, 60 * D, 0), // payée
     ];
     Store.data.commandes = [
       { numero_commande: "C-1", statut: "REJETEE", client_nom: "ACME", date_commande: iso(D) },
@@ -835,8 +884,8 @@ test("alertes calculées : gravités, tri, compteurs et pastille du menu", async
   const sev = await alertRows(page).locator(".sev-pill").allTextContents();
   expect(sev.slice(0, 4).every((t) => t.includes("Critique"))).toBe(true);
   expect(sev.slice(4).every((t) => t.includes("Avertissement"))).toBe(true);
-  await expect(alertRows(page).first()).toContainText("F-3"); // facture non payée depuis 65 j
-  await expect(alertRows(page).first()).toContainText("Facture non payée depuis 65 j");
+  await expect(alertRows(page).first()).toContainText("F-3"); // facture échue depuis 65 j
+  await expect(alertRows(page).first()).toContainText("Facture échue non payée depuis 65 j");
 
   // règles : annulé / terminé / trop récent / payé / exécuté / autorisé -> pas d'alerte
   const text = await page.locator("#tbody-alertes").textContent();
@@ -863,7 +912,7 @@ test("seuils : limites exactes (48 h / 96 h)", async ({ page }) => {
 test("données inattendues : une règle en échec n'empêche pas les autres", async ({ page }) => {
   await openApp(page);
   const n = await page.evaluate(() => {
-    Store.data.factures_global = [null, 5, { numero_facture: "X", statut_paiement: "REFUSE" }];
+    Store.data.factures_global = [null, 5, { reference: "X", _etat: "rejetee" }];
     Store.data.commandes = [undefined];
     Store.data.caisse = "pas un tableau";
     Store.data.voyages_temps_reel = [{ numero_voyage: "Z", statut: "ENREGISTRE", date_depart_effectif: new Date(Date.now() - 200 * 3600000).toISOString() }];
@@ -1017,15 +1066,10 @@ const lum = (rgb: string) => {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 };
 
-/** Lignes valides (reference + montants) pour les 4 tableaux à sous-tableau. */
+/** Lignes valides (reference + montants) pour les 3 tableaux à sous-tableau. */
 async function seedDetailData(page: Page) {
   await page.evaluate(() => {
     const H = 3600000, now = Date.now(), iso = (ms: number) => new Date(now - ms).toISOString();
-    Store.data.factures = Store.data.factures_global = [
-      { reference: "F-100", numero_facture: "F-100", statut_paiement: "ACCEPTE", client_nom: "ACME", date_facture: iso(H), montant_ttc: 3150000, facturelignes: [
-        { designation: "Transport Douala-Yaoundé", quantite: 2, prix_unitaire: 1000000, montant: 2000000 },
-        { designation: "Manutention", quantite: 1, prix_unitaire: 1150000, montant: 1150000 } ] },
-      { reference: "F-101", numero_facture: "F-101", statut_paiement: "PAYE", client_nom: "BETA", date_facture: iso(2 * H), montant_ttc: 500000, facturelignes: [] } ];
     Store.data.caisse = [{ reference: "OP-9", numero_operation: "OP-9", statut: "EXECUTEE", type: "Décaissement", montant: 250000, dateOperation: iso(H),
       infos_motifs: [{ designation: "Carburant", montant: 150000 }, { designation: "Péage", montant: 100000 }] }];
     Store.data.guerite = [{ reference: "G-9", numero: "G-9", statut: "SORTIE", vehicule_immatriculation: "LT-1", date_sortie: iso(H), decision_sortie: "AUTORISEE",
@@ -1191,26 +1235,9 @@ test("export : « page affichée » ou toutes les lignes, PDF avec le nombre de 
   expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
 });
 
-test("sous-tableaux : même panneau de détail pour Facturation, Caisse, Guérite et Voyage", async ({ page }) => {
+test("sous-tableaux : même panneau de détail pour Caisse, Guérite et Voyage", async ({ page }) => {
   await openApp(page);
   await seedDetailData(page);
-
-  // Facturation : lignes de facture
-  await openRowDetail(page, "facturation", "tbody-facturation");
-  await expect(drawer(page).locator("#row-drawer-title")).toHaveText("F-100");
-  await expect(drawer(page).locator(".row-drawer__list .row-drawer__item").first()).toBeVisible(); // les champs de la ligne
-  const sec = drawer(page).locator(".row-drawer__section");
-  await expect(sec.locator(".row-drawer__section-name")).toHaveText("Lignes de facture");
-  await expect(sec.locator(".row-drawer__count")).toHaveText("2");
-  await expect(sec).toContainText("Transport Douala-Yaoundé");
-  await expect(sec).toContainText(/2\s?000\s?000 FCFA/); // montants avec séparateurs
-  await page.keyboard.press("Escape"); await expect(drawer(page)).toBeHidden();
-
-  // Facture sans ligne : message vide, pas de plantage
-  await openRowDetail(page, "facturation", "tbody-facturation", 1);
-  await expect(drawer(page).locator("#row-drawer-title")).toHaveText("F-101");
-  await expect(drawer(page).locator(".row-drawer__section")).toContainText("Aucune ligne de facture");
-  await page.keyboard.press("Escape"); await expect(drawer(page)).toBeHidden();
 
   // Caisse : motifs (le titre « MOTIFS » du sous-tableau n'est pas répété)
   await openRowDetail(page, "caisse", "tbody-caisse");
@@ -1238,7 +1265,7 @@ test("sous-tableaux : même panneau de détail pour Facturation, Caisse, Guérit
 test("sous-tableaux : plus de dépliement sous la ligne, détail construit à l'ouverture", async ({ page }) => {
   await openApp(page);
   await seedDetailData(page);
-  for (const [tab, tbody] of [["facturation", "tbody-facturation"], ["caisse", "tbody-caisse"], ["guerite", "tbody-guerite"], ["voyage", "tbody-voyage"]] as const) {
+  for (const [tab, tbody] of [["caisse", "tbody-caisse"], ["guerite", "tbody-guerite"], ["voyage", "tbody-voyage"]] as const) {
     await page.evaluate((t) => (window as any).switchTab(t), tab);
     const rows = await page.locator(`#${tbody} > tr[data-row-idx]`).count();
     expect(rows, tbody).toBeGreaterThan(0);
@@ -1260,7 +1287,7 @@ test("sous-tableaux sur mobile : cartes dans la feuille du bas", async ({ page }
   await page.setViewportSize({ width: 390, height: 844 });
   await openApp(page);
   await seedDetailData(page);
-  await openRowDetail(page, "facturation", "tbody-facturation");
+  await openRowDetail(page, "caisse", "tbody-caisse");
   await expect(drawer(page)).toHaveClass(/offcanvas-bottom/);
   const table = drawer(page).locator(".row-drawer__section table").first();
   await expect(table).toHaveAttribute("data-cards", "1");
@@ -1273,20 +1300,20 @@ test("sous-tableaux sur mobile : cartes dans la feuille du bas", async ({ page }
 test("fiche : export CSV d'une ligne et de ses détails (valeurs brutes)", async ({ page }) => {
   await openApp(page);
   await seedDetailData(page);
-  await openRowDetail(page, "facturation", "tbody-facturation");
+  await openRowDetail(page, "caisse", "tbody-caisse");
   const { dl, lines } = await readCsvDownload(page, () => ficheExport(page, "csv"));
-  expect(dl.suggestedFilename()).toMatch(/^fiche-f-100_\d{4}-\d{2}-\d{2}\.csv$/);
-  expect(lines[0]).toBe("Fiche;F-100");
+  expect(dl.suggestedFilename()).toMatch(/^fiche-op-9_\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(lines[0]).toBe("Fiche;OP-9");
   expect(lines[2]).toBe("Champ;Valeur");
-  const i = lines.indexOf("Lignes de facture");
-  expect(i).toBeGreaterThan(7); // titre, ligne vide, en-tête, puis les champs de la facture, puis la section
-  expect(lines.slice(3, i - 1).some((l) => l.includes("ACME"))).toBe(true); // champs de la facture (client…)
+  const i = lines.indexOf("Motifs");
+  expect(i).toBeGreaterThan(6); // titre, ligne vide, en-tête, puis les champs de l'opération, puis la section
+  expect(lines.slice(3, i - 1).some((l) => l.includes("Décaissement"))).toBe(true); // champs de l'opération
   expect(lines.slice(3, i - 1).every((l) => l.split(";").length === 2)).toBe(true); // « Champ;Valeur »
   expect(lines[i + 1]).toMatch(/Désignation/);
-  const row = lines.find((l) => l.includes("Transport Douala-Yaoundé"))!;
-  expect(row).toContain("2000000"); // montant brut, sans séparateur ni unité
+  const row = lines.find((l) => l.includes("Carburant"))!;
+  expect(row).toContain("150000"); // montant brut, sans séparateur ni unité
   expect(row).not.toMatch(/FCFA|\u202f/);
-  expect(lines.some((l) => l.includes("Manutention") && l.includes("1150000"))).toBe(true);
+  expect(lines.some((l) => l.includes("Péage") && l.includes("100000"))).toBe(true);
 });
 
 test("fiche : sous-niveaux (actions d'un événement) et PDF", async ({ page }) => {
@@ -1701,48 +1728,26 @@ test("export Word : papier à en-tête, champs sans limite, en-tête de tableau 
 test("fiche : export Excel (une feuille par sous-tableau) et Word", async ({ page }) => {
   await openApp(page);
   await seedDetailData(page);
-  await openRowDetail(page, "facturation", "tbody-facturation");
+  await openRowDetail(page, "caisse", "tbody-caisse");
   const [x] = await Promise.all([page.waitForEvent("download"), ficheExport(page, "xlsx")]);
-  expect(x.suggestedFilename()).toMatch(/^fiche-f-100_\d{4}-\d{2}-\d{2}\.xlsx$/);
+  expect(x.suggestedFilename()).toMatch(/^fiche-op-9_\d{4}-\d{2}-\d{2}\.xlsx$/);
   const xz = await readZip((await x.path())!);
   expect(xz.get("xl/workbook.xml")).toContain('name="Fiche"');
-  expect(xz.get("xl/workbook.xml")).toContain('name="Lignes de facture"');
-  expect(xz.get("xl/worksheets/sheet1.xml")).toContain("ACME");
-  expect(xz.get("xl/worksheets/sheet2.xml")).toContain("Transport Douala-Yaoundé");
-  expect(xz.get("xl/worksheets/sheet2.xml")).toMatch(/<v>2000000<\/v>/); // « 2 000 000 FCFA » → nombre
+  expect(xz.get("xl/workbook.xml")).toContain('name="Motifs"');
+  expect(xz.get("xl/worksheets/sheet1.xml")).toContain("Décaissement");
+  expect(xz.get("xl/worksheets/sheet2.xml")).toContain("Carburant");
+  expect(xz.get("xl/worksheets/sheet2.xml")).toMatch(/<v>150000<\/v>/); // « 150 000 FCFA » → nombre
   await expectWellFormed(page, xz);
   await expect(drawer(page).locator(".export-menu__list")).toBeHidden(); // la liste se referme après l'export
 
   const [w] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), ficheExport(page, "docx")]);
-  expect(w.suggestedFilename()).toMatch(/^fiche-f-100_\d{4}-\d{2}-\d{2}\.docx$/);
+  expect(w.suggestedFilename()).toMatch(/^fiche-op-9_\d{4}-\d{2}-\d{2}\.docx$/);
   const wz = await readZip((await w.path())!);
   const doc = wz.get("word/document.xml")!;
-  expect(doc).toContain("JTrucks Monitor — Fiche F-100");
-  expect(doc).toContain("Lignes de facture");
-  expect(doc).toContain("Transport Douala-Yaoundé");
+  expect(doc).toContain("JTrucks Monitor — Fiche OP-9");
+  expect(doc).toContain("Motifs");
+  expect(doc).toContain("Carburant");
   await expectWellFormed(page, wz);
-});
-
-test("Facturation : export Word facture par facture, comme le PDF", async ({ page }) => {
-  await openApp(page);
-  await seedDetailData(page);
-  await page.evaluate(() => (window as any).switchTab("facturation"));
-  const custom = '.btn-export-pdf[data-pdf-custom="facturation"]';
-  await exportAs(page, custom, "docx");
-  await expect(page.locator("#modal-pdf-fields-facturation-title")).toHaveText("Export Word — Facturation");
-  await expect(page.locator("#btn-pdf-facturation-confirm")).toHaveText("Générer le document Word");
-  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 20_000 }), page.click("#btn-pdf-facturation-confirm")]);
-  expect(dl.suggestedFilename()).toMatch(/^facturation_aujourd-hui_\d{4}-\d{2}-\d{2}\.docx$/);
-  const zip = await readZip((await dl.path())!);
-  const doc = zip.get("word/document.xml")!;
-  expect(doc).toContain("JTrucks Monitor — Facturation");
-  expect(doc).toContain("Lignes de facture");
-  expect(doc).toContain("Transport Douala-Yaoundé");
-  expect(doc).toContain("Aucune ligne de facture"); // F-101
-  await expectWellFormed(page, zip);
-
-  await exportAs(page, custom, "pdf");
-  await expect(page.locator("#modal-pdf-fields-facturation-title")).toHaveText("Export PDF — Facturation");
 });
 
 test("Employés et Parc de véhicules : tous les champs des fiches Administration", async ({ page }) => {

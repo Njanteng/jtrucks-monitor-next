@@ -903,12 +903,9 @@
               <div class="page-header__icon facturation"><i class="bi bi-receipt"></i></div>
               <div>
                 <h1>Facturation</h1>
-                <p class="page-header__sub">Suivi des factures émises et encaissements</p>
+                <p class="page-header__sub">Établissement, suivi et encaissement des factures du Monitor</p>
               </div>
             </div>
-            <button type="button" class="btn-refresh" data-open-reports="facturation" title="Ouvrir le générateur de rapports sur ce module">
-              <i class="bi bi-table" aria-hidden="true"></i> Rapports
-            </button>
           </div>
           <!-- ════ ÉTABLISSEMENT DES FACTURES (factures.js, lib/factures.ts) ════ -->
           <div class="panel" id="panel-factures">
@@ -928,58 +925,11 @@
             </div>
             <div class="panel__body" id="fc-body"></div>
           </div>
+          <!-- KPI et graphique : factures émises dans la période (factures-metrics.js). -->
           <div class="kpi-grid" id="kpi-facturation" data-skel-count="4" data-skel-variant="detail" data-source="Facturation"></div>
           <div class="panel" data-source="Facturation">
-            <div class="panel__header"><div><div class="panel__title">Montant facturé - Évolution</div><div class="panel__subtitle">Histogramme, une barre par jour (piloté par le filtre de dates)</div></div></div>
+            <div class="panel__header"><div><div class="panel__title">Montant facturé - Évolution</div><div class="panel__subtitle">Net à payer des factures émises, une barre par jour (piloté par le filtre de dates)</div></div></div>
             <div class="panel__body"><div class="chart-box" data-skel="bars"><canvas id="chart-facturation"></canvas></div></div>
-          </div>
-          <div class="panel" data-source="Facturation">
-            <div class="panel__header">
-              <div class="panel__title">Liste des factures</div>
-              <div class="panel__actions">
-                <button type="button" class="btn-refresh" id="btn-facturation-csv">
-                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
-                </button>
-                <button type="button" class="btn-refresh btn-export-pdf" data-pdf-custom="facturation">
-                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
-                </button>
-              </div>
-            </div>
-            <div class="panel__body">
-              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-facturation" placeholder="Rechercher une facture…" /></div>
-              <div class="search-result-count" id="search-facturation-count"></div>
-              <div class="data-table-wrap data-table-wrap--scroll">
-                <table class="data-table">
-                  <thead id="thead-facturation"><tr></tr></thead>
-                  <tbody id="tbody-facturation"></tbody>
-                </table>
-              </div>
-              <div class="stat-pagination" id="pagination-facturation"></div>
-            </div>
-          </div>
-          <div class="panel" data-source="Voyage Facturation">
-            <div class="panel__header">
-              <div class="panel__title">Voyages à facturer</div>
-              <div class="panel__actions">
-                <button type="button" class="btn-refresh" id="btn-voyages-a-facturer-csv">
-                  <i class="bi bi-filetype-csv"></i> Exporter en CSV
-                </button>
-                <button type="button" class="btn-refresh" id="btn-voyages-a-facturer-pdf">
-                  <i class="bi bi-file-earmark-pdf"></i> Exporter en PDF
-                </button>
-              </div>
-            </div>
-            <div class="panel__body">
-              <div class="list-search"><i class="bi bi-search"></i><input type="search" id="search-voyages-a-facturer" placeholder="Rechercher un voyage…" /></div>
-              <div class="search-result-count" id="search-voyages-a-facturer-count"></div>
-              <div class="data-table-wrap data-table-wrap--scroll">
-                <table class="data-table">
-                  <thead id="thead-voyages-a-facturer"><tr></tr></thead>
-                  <tbody id="tbody-voyages-a-facturer"></tbody>
-                </table>
-              </div>
-              <div class="stat-pagination" id="pagination-voyages-a-facturer"></div>
-            </div>
           </div>
         </section>
 
@@ -1439,39 +1389,6 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
           <button type="button" class="btn btn-primary" id="btn-pdf-fields-confirm">Générer le PDF</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Export PDF Facturation — dédié, reconstruit entièrement à partir des
-       données JavaScript (jamais du DOM), avec ses deux sections propres
-       (colonnes de la facture / colonnes des lignes de facture). Modale
-       totalement distincte de #modal-pdf-fields afin de ne modifier aucun
-       autre export PDF de l'application. -->
-  <div class="modal fade" id="modal-pdf-fields-facturation" tabindex="-1" aria-labelledby="modal-pdf-fields-facturation-title" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title" id="modal-pdf-fields-facturation-title">Export PDF — Facturation</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
-        </div>
-        <div class="modal-body">
-          <div class="pdf-fields-selected-label">1. Informations de la facture (au moins 1 champ)</div>
-          <p class="pdf-fields-hint">Sélectionnez les champs (au moins 1) : ils apparaîtront comme informations principales de chaque facture, dans l'ordre choisi ci-dessous.</p>
-          <div id="pdf-facture-fields-available" class="pdf-fields-list"></div>
-          <ul id="pdf-facture-fields-selected" class="pdf-fields-selected"></ul>
-
-          <hr />
-
-          <div class="pdf-fields-selected-label">2. Lignes de facture (FactureLignes)</div>
-          <p class="pdf-fields-hint">Choisissez les colonnes du tableau des lignes de facture (au moins 1), dans l'ordre choisi ci-dessous.</p>
-          <div id="pdf-lignes-fields-available" class="pdf-fields-list"></div>
-          <ul id="pdf-lignes-fields-selected" class="pdf-fields-selected"></ul>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
-          <button type="button" class="btn btn-primary" id="btn-pdf-facturation-confirm">Générer le PDF</button>
         </div>
       </div>
     </div>

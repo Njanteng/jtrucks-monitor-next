@@ -20,7 +20,7 @@ function formatNumber(n, digits = 0) {
 /** Nettoie les espaces "insécables/étroits" (fr-FR toLocaleString) que la
  * police par défaut de jsPDF ne sait pas dessiner — ils sortaient en "/"
  * dans les montants ("1/270/000"). À appliquer à tout texte écrit dans un
- * PDF (export-pdf.js, export-pdf-facturation.js). */
+ * PDF (export-pdf.js). */
 function cleanPdfCellText(s) {
   return String(s ?? "").replace(/[\u202f\u00a0]/g, " ");
 }

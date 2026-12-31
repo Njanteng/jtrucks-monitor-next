@@ -81,235 +81,21 @@ function countCaisseOperationsValideesNonExecutees(rows) {
   return (rows || []).filter(isCaisseValideeNonExecutee).length;
 }
 
-function sumMontant(rows) {
-  return (rows || []).reduce((s, r) => s + parseAmount(r.montant), 0);
-}
-
-function sumMontantTtc(rows) {
-  return (rows || []).reduce((s, r) => s + parseAmount(r.montant_ttc), 0);
-}
-
-/**
- * ══════════════════════════════════════════════════════════════════
- * Bloc 4 (prompt "dernières modifications") — Remplacement complet de
- * la logique "Montant TTC facturé", strictement alignée sur
- * dashboardv22.html (fonctions getFactures() / getTotalFacture()) :
- *   - Seules les factures dont le champ RÉEL `statutFacture` (vue
- *     jtrucks_factures_periode) vaut VALIDEE sont retenues.
- *   - Le montant est la somme de `montant_ttc` sur ces factures.
- * Aucune autre condition, aucune heuristique de mots-clés.
- * ══════════════════════════════════════════════════════════════════
- */
+/** Statut normalisé : sans accents, majuscules (ex. « Exécutée » → EXECUTEE). */
 function normalizeStatutFacture(v) {
   return stripAccents(String(v || "")).toUpperCase().trim();
 }
 
-/**
- * CORRECTIF — le champ RÉEL renvoyé par FormSolution pour le "Statut de
- * paiement" d'une facture n'est pas toujours exposé sous la clé exacte
- * `statutFacture` (variantes observées : `statutpaiement`, `statut_paiement`,
- * `StatutPaiement`…). On récupère donc la valeur en cherchant, parmi les
- * clés réelles de la facture, la première qui — une fois débarrassée des
- * underscores/espaces et mise en minuscule — correspond à "statutpaiement"
- * ou "statutfacture". Si `statutFacture` existe bien tel quel, il est
- * retrouvé en premier (Object.keys conserve l'ordre d'insertion / clé
- * existante prioritaire). Aucune donnée FormSolution n'est modifiée : on ne
- * fait que LIRE la bonne valeur pour les calculs de KPI.
- */
-function normalizeFieldKeyForLookup(k) {
-  return String(k || "").toLowerCase().replace(/[_\s]/g, "");
-}
-
-function getStatutPaiementValue(row) {
-  if (!row) return "";
-  if (row.statutFacture !== undefined && row.statutFacture !== null && row.statutFacture !== "") {
-    return row.statutFacture;
-  }
-  for (const k of Object.keys(row)) {
-    const nk = normalizeFieldKeyForLookup(k);
-    if (nk === "statutpaiement" || nk === "statutfacture") {
-      if (row[k] !== undefined && row[k] !== null && row[k] !== "") return row[k];
-    }
-  }
-  return "";
+function sumMontant(rows) {
+  return (rows || []).reduce((s, r) => s + parseAmount(r.montant), 0);
 }
 
 /**
- * Logique HISTORIQUE (module Finance / computeFinances() uniquement) —
- * inchangée : une facture n'alimente "Montant TTC facturé" (Finance) que
- * si son statut vaut exactement VALIDEE/VALIDE. Isolée dans sa propre
- * fonction pour ne JAMAIS être affectée par la nouvelle règle du KPI
- * "Factures validées" du module Facturation ci-dessous (portée de la
- * correction : uniquement les 2 KPI + le graphique du module Facturation).
+ * Histogramme « Montant facturé - Évolution » — piloté par le filtre de
+ * dates (PeriodState) : une barre par jour calendaire de la période, y
+ * compris les jours sans facture. `rows` = factures émises du Monitor
+ * (factures-metrics.js) ; montant = net à payer, au jour d'émission.
  */
-function getFacturesStatutValideeStrict(rows) {
-  return (rows || []).filter((r) => normalizeStatutFacture(getStatutPaiementValue(r)) === "VALIDEE");
-}
-
-/** Montant TTC facturé (Finance) — identique à getTotalFacture() de dashboardv22.html, non modifié. */
-function computeMontantTtcFacture(rows) {
-  return getFacturesStatutValideeStrict(rows).reduce((s, r) => s + parseAmount(r.montant_ttc), 0);
-}
-
-/**
- * ══════════════════════════════════════════════════════════════════
- * KPI "Factures payées" / "Factures validées" (module Facturation) —
- * nouvelle logique basée exclusivement sur le champ RÉEL `statutFacture`
- * (libellé UI "Statut Paiement", exposé par FormSolution).
- *
- * - Factures payées   : Statut de paiement = PAYÉ (uniquement).
- * - Factures validées : Statut de paiement renseigné (non vide), quelle
- *   que soit sa valeur (PAYÉ, EN ATTENTE, PARTIELLEMENT PAYÉ, NON PAYÉ…).
- * ══════════════════════════════════════════════════════════════════
- */
-const STATUT_PAIEMENT_PAYE = "PAYE"; // "PAYÉ" une fois les accents retirés/normalisé
-
-/** Une facture est "payée" uniquement si Statut de paiement = PAYÉ. */
-function isFacturePayee(row) {
-  return normalizeStatutFacture(getStatutPaiementValue(row)) === STATUT_PAIEMENT_PAYE;
-}
-
-function getFacturesPayees(rows) {
-  return (rows || []).filter(isFacturePayee);
-}
-
-function countFacturesPayeesReel(rows) {
-  return getFacturesPayees(rows).length;
-}
-
-/** KPI "Montant des factures payées" — somme des Montants TTC des factures payées (statut = PAYÉ). */
-function computeMontantFacturesPayees(rows) {
-  return getFacturesPayees(rows).reduce((s, r) => s + parseAmount(r.montant_ttc), 0);
-}
-
-/**
- * ══════════════════════════════════════════════════════════════════
- * KPI "Factures en attente de paiement" (module Facturation).
- *
- * Une facture est "en attente de paiement" UNIQUEMENT lorsque son Statut
- * de paiement (champ réel `statutFacture`, lu via getStatutPaiementValue)
- * vaut, une fois normalisé (sans accents, majuscules, espaces retirés),
- * exactement ACCEPTE. Le nombre et le montant utilisent exactement le
- * MÊME ensemble de factures (getFacturesEnAttentePaiement) : jamais une
- * autre logique pour l'un ou l'autre.
- * ══════════════════════════════════════════════════════════════════
- */
-const STATUT_PAIEMENT_ACCEPTE = "ACCEPTE";
-const STATUT_PAIEMENT_EN_ATTENTE = "EN ATTENTE";
-
-/** Une facture est "en attente de paiement" si Statut de paiement = ACCEPTÉ ou EN ATTENTE. */
-function isFactureEnAttentePaiement(row) {
-  const s = normalizeStatutFacture(getStatutPaiementValue(row));
-  return s === STATUT_PAIEMENT_ACCEPTE || s === STATUT_PAIEMENT_EN_ATTENTE;
-}
-
-/** Factures en attente de paiement (statut = ACCEPTE), même ensemble pour le nombre et le montant. */
-function getFacturesEnAttentePaiement(rows) {
-  return (rows || []).filter(isFactureEnAttentePaiement);
-}
-
-function countFacturesEnAttentePaiement(rows) {
-  return getFacturesEnAttentePaiement(rows).length;
-}
-
-/** KPI "Montant des factures en attente de paiement" — somme des Montants TTC des factures (statut = ACCEPTE). */
-function computeMontantFacturesEnAttentePaiement(rows) {
-  return getFacturesEnAttentePaiement(rows).reduce((s, r) => s + parseAmount(r.montant_ttc), 0);
-}
-
-/**
- * ══════════════════════════════════════════════════════════════════
- * CORRECTIF — KPI "Factures validées" (module Facturation).
- *
- * Ancienne logique (INCORRECTE, retirée) : toute facture dont le Statut
- * de paiement était renseigné (non vide) était comptée comme "validée".
- * Cela mélangeait deux notions différentes : le statut de PAIEMENT
- * (PAYÉ / EN ATTENTE / PARTIELLEMENT PAYÉ…) et le statut du DOSSIER dans
- * le circuit de validation (workflow).
- *
- * Nouvelle logique (CORRECTE) : une facture est "validée" uniquement
- * lorsque la colonne Décision du dossier (statut du dossier / workflow —
- * affichée dans le tableau des factures, ex. "Statut Dossier") vaut
- * exactement VALIDE. Les autres décisions (Correction, En validation,
- * Refusée, etc.) ne sont jamais comptées comme validées.
- *
- * Le champ réel renvoyé par FormSolution pour cette décision de dossier
- * n'a pas de nom de clé garanti à l'identique d'un déploiement à l'autre
- * (variantes déjà observées ailleurs dans ce fichier pour le statut de
- * paiement) : on recherche donc, parmi les clés réelles de la facture,
- * la première correspondant à "decision" ou à "statut" + "dossier" (une
- * fois débarrassée des accents/underscores/espaces et mise en minuscule),
- * après avoir d'abord tenté les noms de champs les plus probables.
- * ══════════════════════════════════════════════════════════════════
- */
-const FACTURE_DECISION_FIELDS = [
-  "decision",
-  "Decision",
-  "Décision",
-  "statutDossier",
-  "statut_dossier",
-  "decisionDossier",
-  "decision_dossier",
-  "workflowDecision",
-  "decision_workflow"
-];
-
-/** Valeur brute de la Décision / Statut du dossier d'une facture (aucune donnée modifiée, lecture seule). */
-function getFactureDecisionValue(row) {
-  if (!row) return "";
-  for (const field of FACTURE_DECISION_FIELDS) {
-    const v = row[field];
-    if (v !== undefined && v !== null && v !== "") return v;
-  }
-  for (const k of Object.keys(row)) {
-    const nk = normalizeFieldKeyForLookup(stripAccents(k));
-    if (nk === "decision" || (nk.includes("statut") && nk.includes("dossier"))) {
-      if (row[k] !== undefined && row[k] !== null && row[k] !== "") return row[k];
-    }
-  }
-  return "";
-}
-
-function normalizeDecisionValue(v) {
-  return stripAccents(String(v || "")).toUpperCase().trim();
-}
-
-/** Une facture est "validée" uniquement lorsque Décision = VALIDE. */
-function isFactureDecisionValidee(row) {
-  return normalizeDecisionValue(getFactureDecisionValue(row)) === "VALIDE";
-}
-
-/** KPI "Factures validées" (module Facturation) — factures dont la Décision (statut du dossier) = VALIDE. */
-function getFacturesValidees(rows) {
-  return (rows || []).filter(isFactureDecisionValidee);
-}
-
-/**
- * Histogramme "Montant facturé - Évolution" — entièrement piloté par le
- * filtre de dates actif (PeriodState) : une barre par jour calendaire de la
- * période sélectionnée (7 jours → 7 barres, 30 jours → 30 barres, période
- * personnalisée → une barre par jour de l'intervalle), y compris les jours
- * sans facture (barre à 0), contrairement aux séries "dernières dates avec
- * données" utilisées ailleurs (seriesCaParJour).
- *
- * Portée des données : `rows` doit être la liste COMPLÈTE des factures
- * établies (même source que le KPI "Factures établies" — aucun filtre de
- * statut), afin que la somme des barres soit toujours strictement égale
- * au montant affiché par ce KPI. Ne jamais passer ici les factures
- * validées ou payées (voir renderFacturation()).
- *
- * Date utilisée pour chaque facture : premier champ de date de facture
- * disponible, avec repli sur `lastUpdate` si aucune autre date n'existe.
- */
-const FACTURE_DATE_FIELDS = ["date_facture", "dateFacture", "date_emission", "dateEmission"];
-
-function getFactureDateForHistogram(row) {
-  for (const field of FACTURE_DATE_FIELDS) {
-    if (row && row[field]) return row[field];
-  }
-  return row ? row.lastUpdate : "";
-}
-
 function seriesFacturationHistogram(rows) {
   const now = new Date();
   let end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -337,8 +123,8 @@ function seriesFacturationHistogram(rows) {
 
   const map = {};
   (rows || []).forEach((r) => {
-    const d = dateKey(getFactureDateForHistogram(r) || "");
-    if (d) map[d] = (map[d] || 0) + parseAmount(r.montant_ttc);
+    const d = dateKey(r.date_emission || "");
+    if (d) map[d] = (map[d] || 0) + parseAmount(r.net_a_payer);
   });
 
   const labels = [];
@@ -889,8 +675,8 @@ function computeFinances() {
   // Règle métier : exclues les commandes REJETE et ANNUELLE ; tous les
   // autres statuts (dont VALIDEE/DISPATCHEE) sont comptabilisés.
   const caPrevisionnel = sumMontant(getCommandesEligiblesMontant(cmd));
-  // Montant TTC facturé = logique dashboardv22.html (factures statutFacture=VALIDEE)
-  const factTTC = computeMontantTtcFacture(fact);
+  // Montant facturé = net à payer des factures du Monitor émises dans la période (hors rejetées).
+  const factTTC = fmKpis(fact).emises.montant;
   const solde = encaissements - decaissements;
 
   const refs = new Set(
@@ -1385,7 +1171,7 @@ function buildRecentActivity(limit = 12) {
     push(r, `Commande ${r.reference || r.numero_commande || ""} — ${r.statut || ""}`, "primary")
   );
   (Store.data.factures || []).forEach((r) =>
-    push(r, `Facture ${r.reference || r.numero_facture || ""} — ${formatMoney(parseAmount(r.montant_ttc)) || ""}`, "info")
+    push(r, `Facture ${r.reference || ""} — ${formatMoney(parseAmount(r.net_a_payer)) || ""}`, "info")
   );
   (Store.data.caisse || []).forEach((r) =>
     push(
@@ -1680,38 +1466,6 @@ function computeChauffeursRentables() {
 function toArray(value) {
   if (!value) return [];
   return Array.isArray(value) ? value : [value];
-}
-
-/**
- * Ensemble des identifiants de voyages apparaissant dans les
- * facturelignes[] des factures fournies — un voyage est "facturé" s'il
- * apparaît dans les FactureLignes d'une facture. Logique extraite ici
- * telle quelle depuis getVoyagesAFacturer() (apps.js, tableau "Voyages à
- * facturer") — seule source de vérité pour la notion de "voyage facturé"
- * dans toute l'application.
- *
- * CORRECTIF PRODUCTION — trois protections ajoutées :
- *   1) toArray() sur facturelignes : FormSolution peut renvoyer un objet
- *      unique (et non un tableau) lorsqu'il n'y a qu'une seule ligne ;
- *      appeler .forEach() sur un objet lèverait un TypeError.
- *   2) Lecture insensible à la casse du champ "identifiant" : le nom
- *      réel peut être identifiant / Identifiant / IDENTIFIANT selon la
- *      configuration FormSolution.
- *   3) Lecture insensible à la casse de la clé "facturelignes" elle-même
- *      (facturelignes / FactureLignes / Facturelignes).
- */
-function getVoyagesFacturesSet(factures) {
-  const set = new Set();
-  (factures || []).forEach((facture) => {
-    if (!facture || typeof facture !== "object") return;
-    const lignes = toArray(facture.facturelignes || facture.FactureLignes || facture.FACTURELIGNES);
-    lignes.forEach((ligne) => {
-      if (!ligne || typeof ligne !== "object") return;
-      const id = ligne.identifiant ?? ligne.Identifiant ?? ligne.IDENTIFIANT;
-      if (id !== undefined && id !== null && id !== "") set.add(String(id).trim().toLowerCase());
-    });
-  });
-  return set;
 }
 
 /** Section 3 — Performance des commerciaux : classement par nombre de

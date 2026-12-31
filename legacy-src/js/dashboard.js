@@ -41,7 +41,7 @@ const APP_SUMMARY_CARDS = [
   { tab: "caisse", source: "Caisse", icon: "bi-safe", variant: "caisse", title: "Caisse", labels: ["Encaissements", "Décaissements", "Opérations"] },
   { tab: "carburation", source: "Carburation", icon: "bi-fuel-pump", variant: "carburation", title: "Carburation", labels: ["Volume Consommé", "Nombre de voyages carburés"] },
   { tab: "guerite", source: "Guérite", icon: "bi-door-open", variant: "guerite", title: "Guérite", labels: ["Sorties", "Entrées"] },
-  { tab: "facturation", source: "Facturation", icon: "bi-receipt", variant: "facturation", title: "Facturation", labels: ["Factures établies", "Factures émises", "Factures payées"] }
+  { tab: "facturation", source: "Facturation", icon: "bi-receipt", variant: "facturation", title: "Facturation", labels: ["Montant facturé", "Factures émises", "Reste à payer"] }
 ];
 
 /** Carte applicative ; sans `values`, carte « fantôme » du skeleton (valeurs en barres, non cliquable). */
@@ -117,10 +117,8 @@ function renderAppSummaryCards() {
 
   const carbu = computeCarbuStats();
 
-  const fact = Store.data.factures || [];
-  const facturesEmises = fact.length;
-  const facturesPayees = countFacturesPayeesReel(fact);
-  const montantTtcFacture = sumMontantTtc(fact);
+  // Factures du Monitor émises dans la période (factures-metrics.js).
+  const factK = fmKpis(Store.data.factures || []);
 
   const gue = computeGueriteStats();
 
@@ -147,9 +145,9 @@ function renderAppSummaryCards() {
       gue.entrees === null ? "—" : formatNumber(gue.entrees)
     ],
     facturation: [
-      formatMoney(montantTtcFacture) ?? "—",
-      formatNumber(facturesEmises) ?? "—",
-      formatNumber(facturesPayees) ?? "—"
+      formatMoney(factK.emises.montant) ?? "—",
+      formatNumber(factK.emises.rows.length) ?? "—",
+      formatMoney(factK.reste.montant) ?? "—"
     ]
   };
 

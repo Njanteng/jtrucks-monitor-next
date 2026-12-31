@@ -43,8 +43,8 @@
     btn.setAttribute("aria-busy", on ? "true" : "false");
   }
   [
-    "generateAndDownloadPdf", "generateFacturationPdf", "exportFichePdf",
-    "generateAndDownloadDocx", "generateFacturationDocx", "exportFicheDocx",
+    "generateAndDownloadPdf", "exportFichePdf",
+    "generateAndDownloadDocx", "exportFicheDocx",
     "downloadXlsxRows", "exportFicheXlsx"
   ].forEach((name) => {
     const original = globalThis[name];

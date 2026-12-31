@@ -41,9 +41,9 @@ const BUNDLES = {
   dashboard: [
     "lazy-libs.js", "api/session.js", "auth.js", "period.js", "formatters.js",
     "api/formsolution.js", "metrics.js", "carburation-rapport.js", "charts.js", "tables.js", "report-builder.js",
-    "zip.js", "export-pdf.js", "rapport-journalier.js", "factures.js", "dossier-edit.js", "export-csv.js", "export-xlsx.js", "export-docx.js", "export-menu.js",
+    "zip.js", "export-pdf.js", "rapport-journalier.js", "factures.js", "factures-metrics.js", "dossier-edit.js", "export-csv.js", "export-xlsx.js", "export-docx.js", "export-menu.js",
     "statistiques.js", "navigation.js",
-    "dashboard.js", "apps.js", "export-pdf-facturation.js", "export-fiche.js", "exploitation.js", "alerts.js",
+    "dashboard.js", "apps.js", "export-fiche.js", "exploitation.js", "alerts.js",
     "modals.js", "toast.js", "state.js", "columns.js", "ux.js", "loading.js", "app.js",
   ],
   login: ["api/session.js", "auth.js", "login-page.js"],
