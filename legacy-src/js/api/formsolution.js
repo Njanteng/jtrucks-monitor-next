@@ -358,15 +358,26 @@ function normalizeRow(viewName, row) {
  * le DERNIER groupe entre parenthèses.
  */
 function parseResumeClient(resume) {
-  const m = /^Client\s*:\s*(.*\S)\s+\(([^()]+)\)\s*$/m.exec(String(resume || ""));
-  return m ? { nom: m[1], code: m[2] } : null;
+  const text = String(resume || "");
+  const m = /^Client\s*:\s*(.*\S)\s+\(([^()]+)\)\s*$/m.exec(text);
+  if (m) return { nom: m[1], code: m[2] };
+  // Client sans code entre parenthèses (ex. « Client : NKOTTO S/C CC1 »).
+  const n = /^Client\s*:\s*(.*\S)\s*$/m.exec(text);
+  return n ? { nom: n[1], code: undefined } : null;
 }
+
+/**
+ * Valeur indexée n° 76 d'un dossier de voyage : le nom du client, présent dès
+ * la création du dossier (vérifié le 31/12/2026 : identique au client du
+ * résumé sur tous les voyages qui en ont un).
+ */
+const VOYAGE_INDEX_CLIENT = 76;
 
 /**
  * Client d'un voyage brut : voyage.resume (nom + code), sinon le premier
  * Evenements[].Actions[].client renseigné (nom seulement — identique au
- * resume quand les deux existent). Certains dossiers n'ont ni l'un ni
- * l'autre : client vide.
+ * resume quand les deux existent), sinon la valeur indexée du client : les
+ * voyages pas encore briefés (CREE, ENREGISTRE…) n'ont pas de résumé.
  */
 function getVoyageClient(row) {
   const parsed = parseResumeClient(getPath(row, "voyage.resume"));
@@ -376,6 +387,8 @@ function getVoyageClient(row) {
       if (action && action.client) return { nom: action.client, code: undefined };
     }
   }
+  const indexed = (Array.isArray(row && row.indexedValues) ? row.indexedValues : []).find((x) => x && x.id === VOYAGE_INDEX_CLIENT);
+  if (indexed && String(indexed.value || "").trim()) return { nom: String(indexed.value).trim(), code: undefined };
   return {};
 }
 

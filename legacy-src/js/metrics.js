@@ -1538,7 +1538,8 @@ function buildExploitationAvailability() {
  * Règle métier unique "Montant Voyages" (Dashboard + module Voyage) :
  *   MONTANT VOYAGES = somme des montants (`montant_voyage`) de TOUS les
  *   voyages de la période courante, EXCEPTÉ ceux dont le statut est
- *   ANNULEE. Tous les autres statuts (TERMINE, EN COURS, ENREGISTRE,
+ *   ANNULEE (ou ANNULE, nouveau statut : EN ATTENTE, EN COURS, TERMINE,
+ *   ANNULE). Tous les autres statuts (TERMINE, EN COURS, ENREGISTRE,
  *   BRIEFE, VALIDE…) sont inclus.
  * Cette fonction est la source de vérité utilisée par
  * computeMontantVoyagesMetier() (Dashboard et module Voyage) ainsi que
@@ -1546,7 +1547,8 @@ function buildExploitationAvailability() {
  * ══════════════════════════════════════════════════════════════════
  */
 function isVoyageStatutAnnulee(voyage) {
-  return normalizeExploitationStatus(voyage?.statut) === "ANNULEE";
+  const s = normalizeExploitationStatus(voyage?.statut);
+  return s === "ANNULEE" || s === "ANNULE";
 }
 function isVoyageMontantEligible(voyage) {
   return !isVoyageStatutAnnulee(voyage);

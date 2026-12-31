@@ -1755,9 +1755,42 @@ function sumMontantChargesFinancieres(voyages) {
 
 /** KPI "Charge en volume de carburant" = Σ `volume_carburant` des actions
  * CARBVEH de la période. Champ absent / null / vide compté comme 0. */
+/**
+ * KPI "Charge en volume de carburant" = carburant réellement servi
+ * (exécuté) pour les voyages, et non la quantité demandée par l'action
+ * CARBVEH : litres des passages à la pompe du parc (Execution, Execution2)
+ * et des fiches route des ordres de carburation rattachés au voyage
+ * (carburation.Demande.numero_voyage), ordres rejetés exclus. Mêmes règles
+ * de litres que le rapport de consommation (carburation-rapport.js).
+ * Une ligne par passage ou fiche : c'est aussi le détail du KPI.
+ */
+function getCarburantExecuteVoyages(voyages) {
+  const nums = new Set((voyages || []).map((v) => String(v.numero_voyage || v.reference || "").trim()).filter(Boolean));
+  if (!nums.size) return [];
+  const seen = new Set();
+  const rows = [];
+  [...(Store.data.carburation_execution || []), ...(Store.data.carburation || [])].forEach((d) => {
+    const c = d && d.carburation;
+    if (!c || !c.Demande) return;
+    const key = d.uuid || d.fileName || d.name || JSON.stringify(c.Demande);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const voyage = String(c.Demande.numero_voyage || "").trim();
+    if (!voyage || !nums.has(voyage)) return;
+    if (normalizeExploitationStatus(c.statut).startsWith("REJET")) return;
+    const base = { voyage, ordre: d.fileName || d.name || "", statut_ordre: c.statut || "", quantite_ordonnee: rapportNumber(c.Demande.quantite) };
+    [buildPassagePompe(d, c.Execution, 1), buildPassagePompe(d, c.Execution2, 2)].filter(Boolean).forEach((p) => {
+      rows.push({ ...base, date: p.date, vehicule: p.vehicule, origine: "Pompe du parc", lieu: "", executant: p.executant, litres: p.litres });
+    });
+    buildFichesRoute(d).forEach((f) => {
+      rows.push({ ...base, date: f.date, vehicule: f.vehicule, origine: "Fiche route", lieu: [f.partenaire, f.lieu].filter(Boolean).join(" · "), executant: "", litres: f.litres });
+    });
+  });
+  return rows.filter((r) => r.litres > 0);
+}
+
 function sumVolumeCarburantVoyages(voyages) {
-  return getActionsChargesParCode(voyages, ["CARBVEH"])
-    .reduce((s, a) => s + parseAmount(a.volume_carburant), 0);
+  return getCarburantExecuteVoyages(voyages).reduce((s, r) => s + r.litres, 0);
 }
 
 /**
@@ -2132,7 +2165,7 @@ function renderVoyageApp() {
   // les valeurs affichées.
   fillKpiGrid("kpi-voyage-charges", [
     { label: "Charges financières", value: formatMoney(sumMontantChargesFinancieres(voy)), icon: "bi-cash-stack", variant: "danger", drilldown: registerKpiDrilldown("voyage-charges-financieres", "Charges financières", getActionsChargesParCode(voy, ["ETAFMCHF", "ETAFMACHF", "DECARG"]), "voyage_charges") },
-    { label: "Charge en volume de carburant", value: `${formatNumber(sumVolumeCarburantVoyages(voy), 0)} L`, icon: "bi-fuel-pump", variant: "warning", drilldown: registerKpiDrilldown("voyage-volume-carburant", "Charge en volume de carburant", getActionsChargesParCode(voy, ["CARBVEH"]), "voyage_charges") },
+    { label: "Charge en volume de carburant", value: `${formatNumber(sumVolumeCarburantVoyages(voy), 0)} L`, icon: "bi-fuel-pump", variant: "warning", drilldown: registerKpiDrilldown("voyage-volume-carburant", "Carburant servi pour les voyages", getCarburantExecuteVoyages(voy), "voyage_charges") },
     { label: "Charges à facturer", value: formatMoney(sumChargesAFacturerVoyages(voy)), icon: "bi-receipt", variant: "success", drilldown: registerKpiDrilldown("voyage-charges-a-facturer", "Charges à facturer aux clients", getMotifsFacturablesVoyages(voy), "voyage_charges") }
   ]);
 

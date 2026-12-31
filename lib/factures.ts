@@ -3,7 +3,18 @@
  * « JTrucks_facturation », projet 18399 sur citizen-developer).
  *
  * Circuit : BROUILLON (modifiable, supprimable) → ÉMISE (définitive), par
- * l'auteur du brouillon. Pas de validation ni de correction.
+ * l'auteur du brouillon. Pas de validation ni de correction. Une facture
+ * émise se suit ensuite (lib/factures-suivi.ts : paiements, relances,
+ * litiges, rejet par le client → statut REJETEE, lignes libérées).
+ *
+ * Lignes : celles de jtrucks_facture (identifiant), plus des lignes saisies
+ * dans la facture seule (identifiant null). Une ligne de charge a un
+ * identifiant en « -DECARG<n> » ; les autres sont du transport. Transport
+ * d'une commande et transport de ses voyages s'excluent : dès que l'un est
+ * facturé (ou réservé), l'autre est bloqué (même numero_commande).
+ *
+ * Client absent de la table clients : facturé comme client divers (tous les
+ * types), numéroté sur le compteur du client « Clients Divers » (code DIV).
  *
  * Tables FormSolution (base data, schéma public), lues et écrites avec la
  * session de l'utilisateur (droit STUDIO_DATASOURCE_EDIT) :
@@ -52,7 +63,7 @@ import {
   type Row,
 } from "./formsolution-data";
 import { TARGET_HOST } from "./formsolution";
-import { json } from "./http";
+import { errorJson, writeFailedJson } from "./http";
 
 export const FACTURES_TABLE = "jtrucks_factures_emises";
 export const LIGNES_TABLE = "jtrucks_facture";
@@ -62,6 +73,19 @@ const CLIENT_TABLES = ["jtrucks_clients", "clients", "liste_clients_gm"];
 const BANQUE_TABLES = ["jtrucks_banques", "banques", "gm_db_coordonnes_bancaires"];
 const VERIF_PIECE_QUERY = "jtrucks_verification_piece";
 const CLIENTS_DIVERS = "Clients Divers";
+const CODE_DIVERS = "DIV";
+
+/**
+ * Ligne de compteur des clients divers : « Clients Divers » de code DIV,
+ * sinon le nom seul, sinon le code seul s'il est unique (sur gm, PACIFIQUE
+ * porte aussi le code DIV le 31/12/2026).
+ */
+function diversRow(rows: Row[]): Row | undefined {
+  const isNom = (r: Row) => str(r.nom).toLowerCase() === CLIENTS_DIVERS.toLowerCase();
+  const isCode = (r: Row) => str(r.code).toUpperCase() === CODE_DIVERS;
+  const parCode = rows.filter(isCode);
+  return rows.find((r) => isNom(r) && isCode(r)) || rows.find(isNom) || (parCode.length === 1 ? parCode[0] : undefined);
+}
 
 export const TVA_RATE = 0.1925;
 export const FACTURE_TYPES = ["Globale", "Avance", "Solde", "Avoir", "Proforma"] as const;
@@ -74,12 +98,16 @@ const COUNTER: Record<Exclude<FactureType, "Solde">, string> = {
   Proforma: "compteur_facture_proforma",
 };
 /** Types dont les lignes viennent de jtrucks_facture et y sont marquées. */
-const FROM_TABLE: FactureType[] = ["Globale", "Avance"];
+export const FROM_TABLE: FactureType[] = ["Globale", "Avance"];
 /** Types dont les lignes sont saisies à la main. */
 const MANUAL: FactureType[] = ["Avoir", "Proforma"];
 
 export const STATUT_BROUILLON = "BROUILLON";
 export const STATUT_EMISE = "EMISE";
+/** Facture émise puis rejetée par le client (suivi) : ses lignes sont libérées. */
+export const STATUT_REJETEE = "REJETEE";
+/** Émise (même rejetée ensuite) : la référence existe et ne se réutilise pas. */
+export const isEmise = (statut: string) => statut === STATUT_EMISE || statut === STATUT_REJETEE;
 const DRAFT_PREFIX = "BROUILLON-";
 const CONTENU_MAX = 20000;
 const MAX_LIGNES = 300;
@@ -92,20 +120,21 @@ export class FactureConflict extends Error {}
 export class NotAuthor extends Error {}
 
 export function factureFailure(err: unknown): Response {
-  if (err instanceof InvalidFacture || err instanceof InvalidRows) return json({ error: "bad_request", message: err.message }, 400);
-  if (err instanceof NotAuthor) return json({ error: "forbidden", message: err.message }, 403);
-  if (err instanceof FactureNotFound) return json({ error: "not_found", message: err.message }, 404);
-  if (err instanceof FactureConflict) return json({ error: "conflict", message: err.message }, 409);
-  if (err instanceof RewriteError) return json({ error: "write_failed", message: err.message, restored: err.restored }, 502);
-  if (err instanceof DataUpstreamError) return json({ error: "upstream", message: err.message }, err.status);
+  if (err instanceof InvalidFacture || err instanceof InvalidRows) return errorJson("bad_request", err.message, 400);
+  if (err instanceof NotAuthor) return errorJson("forbidden", err.message, 403);
+  if (err instanceof FactureNotFound) return errorJson("not_found", err.message, 404);
+  if (err instanceof FactureConflict) return errorJson("conflict", err.message, 409);
+  if (err instanceof RewriteError) return writeFailedJson(err.message, err.restored);
+  if (err instanceof DataUpstreamError) return errorJson("upstream", err.message, err.status);
   console.error("[factures]", err);
-  return json({ error: "server_error", message: err instanceof Error ? err.message : "Erreur inattendue." }, 500);
+  return errorJson("server_error", err instanceof Error ? err.message : "", 500);
 }
 
 /* ───────── File d'attente des écritures ───────── */
 
 let queue: Promise<unknown> = Promise.resolve();
-function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+/** Une écriture à la fois (factures, lignes, compteurs, suivi). */
+export function exclusive<T>(fn: () => Promise<T>): Promise<T> {
   const run = queue.then(fn, fn);
   queue = run.catch(() => undefined);
   return run;
@@ -113,12 +142,12 @@ function exclusive<T>(fn: () => Promise<T>): Promise<T> {
 
 /* ───────── Valeurs ───────── */
 
-const str = (v: unknown): string => (v === null || v === undefined ? "" : String(v)).trim();
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const round2 = (n: number): number => Math.round(n * 100) / 100;
+export const str = (v: unknown): string => (v === null || v === undefined ? "" : String(v)).trim();
+export const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+export const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /** Jour civil à Douala (UTC+1) : « AAAA-MM-JJ ». */
-function doualaDay(d = new Date()): string {
+export function doualaDay(d = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Douala", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 function addDays(day: string, n: number): string {
@@ -169,6 +198,8 @@ export type Ligne = {
 
 export type ClientInfo = {
   nom: string;
+  /** Nom imprimé sur le PDF à la place de `nom` (vide : `nom`). */
+  nom_affiche?: string;
   code: string;
   niu: string;
   rc: string;
@@ -177,7 +208,7 @@ export type ClientInfo = {
   telephone: string;
   email: string;
   adresse: string;
-  /** Pro-forma d'un prospect absent de la table clients. */
+  /** Client divers : absent de la table clients (numéroté sur « Clients Divers »). */
   prospect: boolean;
 };
 
@@ -406,10 +437,63 @@ export async function lireReferentiels(s: DataSession): Promise<Referentiels> {
 
 /* ───────── Lignes à facturer ───────── */
 
-export type LigneTable = Record<string, string | number | boolean | null> & { identifiant: string; libre: boolean; reservePar: string; numero_facture: string };
+export type Nature = "transport" | "charge";
+export type LigneTable = Record<string, string | number | boolean | null> & {
+  identifiant: string;
+  libre: boolean;
+  reservePar: string;
+  numero_facture: string;
+  nature: Nature;
+  /** Ligne libre qu'on ne peut plus facturer : facture (ou brouillon) de la commande ou d'un de ses voyages. */
+  bloqueePar: string;
+};
 
-const isLibre = (r: Row) => r.facturee !== true && !str(r.numero_facture);
-const draftTag = (id: number) => `${DRAFT_PREFIX}${id}`;
+export const isLibre = (r: Row) => r.facturee !== true && !str(r.numero_facture);
+export const draftTag = (id: number) => `${DRAFT_PREFIX}${id}`;
+
+/** Charge d'un voyage (identifiant en « -DECARG<n> ») ou transport (commande, voyage). */
+export const natureOf = (r: Row): Nature => (/-DECARG\d*$/i.test(str(r.identifiant)) ? "charge" : "transport");
+const sourceOf = (r: Row): "Commande" | "Voyage" | "" => {
+  const s = str(r.source).toLowerCase();
+  return s === "commande" ? "Commande" : s === "voyage" ? "Voyage" : "";
+};
+
+/** Référence lisible d'une réservation : « brouillon n° 12 » ou la référence de la facture. */
+function reservationLabel(r: Row): string {
+  const n = str(r.numero_facture);
+  if (n.startsWith(DRAFT_PREFIX)) return `brouillon n° ${n.slice(DRAFT_PREFIX.length)}`;
+  return n || "facture établie hors du Monitor";
+}
+
+/**
+ * Lignes de transport libres bloquées : le transport d'une commande et celui
+ * de ses voyages s'excluent. Une ligne libre est bloquée dès qu'une ligne de
+ * transport de l'autre source, même numero_commande, est facturée ou
+ * réservée — sauf par le brouillon `ignoreTag` (celui qu'on modifie : l'écran
+ * gère lui-même ce qui est coché). Renvoie identifiant → explication.
+ */
+export function lignesBloquees(rows: Row[], ignoreTag: string | null = null): Map<string, string> {
+  const taken = new Map<string, Map<string, string>>(); // commande → source → réservation
+  for (const r of rows) {
+    const cmd = str(r.numero_commande);
+    const src = sourceOf(r);
+    if (!cmd || !src || natureOf(r) !== "transport" || isLibre(r)) continue;
+    if (ignoreTag && str(r.numero_facture) === ignoreTag) continue;
+    let bySrc = taken.get(cmd);
+    if (!bySrc) taken.set(cmd, (bySrc = new Map()));
+    if (!bySrc.has(src)) bySrc.set(src, reservationLabel(r));
+  }
+  const out = new Map<string, string>();
+  for (const r of rows) {
+    const cmd = str(r.numero_commande);
+    const src = sourceOf(r);
+    if (!cmd || !src || natureOf(r) !== "transport" || !isLibre(r)) continue;
+    const other = src === "Commande" ? "Voyage" : "Commande";
+    const by = taken.get(cmd)?.get(other);
+    if (by) out.set(str(r.identifiant), other === "Commande" ? `Commande ${cmd} déjà facturée (${by})` : `Un voyage de la commande ${cmd} est déjà facturé (${by})`);
+  }
+  return out;
+}
 
 function matchesClient(r: Row, client: { nom: string; code: string }): boolean {
   return str(r.client) === client.nom || (!!client.code && str(r.code_client) === client.code);
@@ -419,21 +503,31 @@ function matchesClient(r: Row, client: { nom: string; code: string }): boolean {
 export async function lignesClient(s: DataSession, client: { nom: string; code: string }, factureId: number | null): Promise<LigneTable[]> {
   const table = await readAllRows(s, LIGNES_TABLE);
   const mine = factureId === null ? null : draftTag(factureId);
+  const bloquees = lignesBloquees(table.rows, mine);
   return table.rows
     .filter((r) => matchesClient(r, client) && (isLibre(r) || (mine !== null && str(r.numero_facture) === mine)))
-    .map((r): LigneTable => ({ ...(r as Record<string, string | number | boolean | null>), identifiant: str(r.identifiant), libre: isLibre(r), reservePar: isLibre(r) ? "" : str(r.numero_facture), numero_facture: str(r.numero_facture) }))
+    .map((r): LigneTable => ({
+      ...(r as Record<string, string | number | boolean | null>),
+      identifiant: str(r.identifiant),
+      libre: isLibre(r),
+      reservePar: isLibre(r) ? "" : str(r.numero_facture),
+      numero_facture: str(r.numero_facture),
+      nature: natureOf(r),
+      bloqueePar: bloquees.get(str(r.identifiant)) || "",
+    }))
     .sort((a, b) => String(a["date_chargement"] ?? "").localeCompare(String(b["date_chargement"] ?? "")) || a.identifiant.localeCompare(b.identifiant));
 }
 
-export type ResumeClient = { cle: string; nom: string; code: string; connu: boolean; lignes: number; montant_ht: number; du: string; au: string };
+export type ResumeClient = { cle: string; nom: string; code: string; connu: boolean; lignes: number; bloquees: number; montant_ht: number; du: string; au: string };
 /** Ligne libre telle que lue, avec la clé de son groupe (`_groupe` = ResumeClient.cle) : sert à la recherche sur tous les champs. */
 export type LigneLibre = Record<string, string | number | boolean | null> & { _groupe: string };
 
 /**
  * Lignes libres de jtrucks_facture regroupées par client de la table clients
  * (par nom, sinon par code : comme lignesClient). Les lignes dont le client
- * n'est pas dans la table forment des groupes `connu: false` : elles ne
- * peuvent pas être facturées tant que le client n'est pas corrigé.
+ * n'est pas dans la table forment des groupes `connu: false` : elles se
+ * facturent comme client divers. Les lignes bloquées (commande ⇄ voyages)
+ * ne sont que comptées (`bloquees`).
  */
 export async function resumeLignes(s: DataSession): Promise<{ groupes: ResumeClient[]; lignes: LigneLibre[] }> {
   const ref = await referentiel(s);
@@ -448,14 +542,19 @@ export async function resumeLignes(s: DataSession): Promise<{ groupes: ResumeCli
   }
   const groups = new Map<string, ResumeClient>();
   const lignes: LigneLibre[] = [];
+  const bloquees = lignesBloquees(table.rows);
   for (const r of table.rows) {
     if (!isLibre(r)) continue;
     const c = byNom.get(str(r.client)) || byCode.get(str(r.code_client));
     const key = c ? `1|${c.nom}` : `0|${str(r.client)}|${str(r.code_client)}`;
     let g = groups.get(key);
     if (!g) {
-      g = { cle: key, nom: c ? c.nom : str(r.client) || "(sans client)", code: c ? c.code : str(r.code_client), connu: !!c, lignes: 0, montant_ht: 0, du: "", au: "" };
+      g = { cle: key, nom: c ? c.nom : str(r.client) || "(sans client)", code: c ? c.code : str(r.code_client), connu: !!c, lignes: 0, bloquees: 0, montant_ht: 0, du: "", au: "" };
       groups.set(key, g);
+    }
+    if (bloquees.has(str(r.identifiant))) {
+      g.bloquees++;
+      continue;
     }
     g.lignes++;
     lignes.push({ ...(r as Record<string, string | number | boolean | null>), _groupe: key });
@@ -465,6 +564,7 @@ export async function resumeLignes(s: DataSession): Promise<{ groupes: ResumeCli
     if (d && (!g.au || d > g.au)) g.au = d;
   }
   const groupes = [...groups.values()]
+    .filter((g) => g.lignes > 0)
     .map((g) => ({ ...g, montant_ht: Math.round(g.montant_ht * 100) / 100 }))
     .sort((a, b) => Number(b.connu) - Number(a.connu) || b.lignes - a.lignes || a.nom.localeCompare(b.nom, "fr"));
   return { groupes, lignes };
@@ -472,7 +572,7 @@ export async function resumeLignes(s: DataSession): Promise<{ groupes: ResumeCli
 
 /* ───────── Lecture des factures ───────── */
 
-function toApi(row: Row): ApiFacture | null {
+export function toApi(row: Row): ApiFacture | null {
   let contenu: Contenu;
   try {
     contenu = unpackContenu(str(row.contenu));
@@ -500,7 +600,7 @@ function toApi(row: Row): ApiFacture | null {
   };
 }
 
-async function readFactures(s: DataSession) {
+export async function readFactures(s: DataSession) {
   return readAllRows(s, FACTURES_TABLE);
 }
 
@@ -517,7 +617,8 @@ export async function listFactures(s: DataSession): Promise<ApiFacture[]> {
 export type FactureInput = {
   type: FactureType;
   client: { nom: string; prospect: boolean } & Partial<ClientInfo>;
-  lignes: Omit<Ligne, "infos" | "avant">[];
+  /** Lignes de jtrucks_facture (identifiant) et lignes saisies (identifiant null) ; poids saisi ou null. */
+  lignes: (Omit<Ligne, "infos" | "avant"> & { poids: number | null })[];
   infos: Infos;
   avance: Avance | null;
   soldeDe: number | null;
@@ -557,7 +658,8 @@ export function parseFactureInput(body: unknown): FactureInput {
   const c = obj(b.client);
   const client = {
     nom: text(c.nom, 100, "Client"),
-    prospect: type === "Proforma" && c.prospect === true,
+    nom_affiche: text(c.nom_affiche, 150, "Nom du client sur la facture"),
+    prospect: type !== "Solde" && c.prospect === true,
     niu: text(c.niu, 50, "NIU du client"),
     rc: text(c.rc, 50, "RCCM du client"),
     ville: text(c.ville, 100, "Ville du client"),
@@ -574,8 +676,8 @@ export function parseFactureInput(body: unknown): FactureInput {
   const lignes = type === "Solde" ? [] : rawLignes.map((raw, i) => {
     const l = obj(raw);
     const what = `Ligne ${i + 1}`;
+    // Globale, Avance : lignes à facturer (identifiant) et lignes saisies dans la facture.
     const identifiant = MANUAL.includes(type) ? null : text(l.identifiant, 50, `${what} : identifiant`) || null;
-    if (FROM_TABLE.includes(type) && !identifiant) throw new InvalidFacture(`${what} : ligne de jtrucks_facture attendue`);
     if (identifiant) {
       if (seen.has(identifiant)) throw new InvalidFacture(`${what} : ligne ${identifiant} en double`);
       seen.add(identifiant);
@@ -591,6 +693,7 @@ export function parseFactureInput(body: unknown): FactureInput {
       remise_mode,
       remise,
       tva: l.tva === true,
+      poids: l.poids === undefined || l.poids === null || l.poids === "" ? null : amount(l.poids, `${what} : poids`),
     };
     if (!ligne.description) throw new InvalidFacture(`${what} : description obligatoire`);
     if (remise_mode === "valeur" && remise > ligne.prix_unitaire * ligne.quantite) throw new InvalidFacture(`${what} : la remise dépasse le montant`);
@@ -663,6 +766,7 @@ function clientFromInput(input: FactureInput, row: Row | null): ClientInfo {
   const c = input.client;
   return {
     ...base,
+    nom_affiche: c.nom_affiche || "",
     niu: c.niu || base.niu,
     rc: c.rc || base.rc,
     ville: c.ville || base.ville,
@@ -681,13 +785,16 @@ async function findClient(s: DataSession, nom: string): Promise<Row | null> {
 }
 
 function ligneFromTable(input: FactureInput["lignes"][number], r: Row): Ligne {
+  const { poids, ...rest } = input;
   const infos: Ligne["infos"] = {};
   for (const f of SOURCE_FIELDS) {
     const v = r[f];
     if (v !== null && v !== undefined && v !== "") infos[f] = typeof v === "number" ? v : String(v);
   }
+  // Poids modifié dans la facture : il remplace celui de la ligne (pour la facture seule).
+  if (poids !== null) infos.poids = poids;
   return {
-    ...input,
+    ...rest,
     infos,
     avant: { numero_facture: r.numero_facture === null ? null : str(r.numero_facture), facturee: r.facturee === null ? null : r.facturee === true, tva_ligne: r.tva_ligne === null ? null : r.tva_ligne === true },
   };
@@ -713,28 +820,45 @@ async function buildContenu(ctx: Ctx, input: FactureInput, factures: ApiFacture[
     lignes = av.contenu.lignes.map((l) => ({ ...l, avant: undefined }));
     solde = { avance_id: av.id, avance_reference: av.reference, avance_montant: av.totaux.avance ?? 0 };
   } else {
-    const row = input.client.prospect ? null : await findClient(s, input.client.nom);
-    if (!row && !input.client.prospect) throw new InvalidFacture(`Client inconnu : ${input.client.nom}`);
+    // Client de la table, sinon client divers (case cochée à l'écran).
+    const row = await findClient(s, input.client.nom);
+    if (!row && !input.client.prospect) throw new InvalidFacture(`Client inconnu : ${input.client.nom}. Facturez-le comme client divers.`);
     client = clientFromInput(input, row);
-    if (FROM_TABLE.includes(input.type)) {
-      if (!input.lignes.length) throw new InvalidFacture("Choisissez au moins une ligne à facturer.");
+    if (!input.lignes.length) throw new InvalidFacture(FROM_TABLE.includes(input.type) ? "Choisissez au moins une ligne à facturer." : "Saisissez au moins une ligne.");
+    const saisie = (l: FactureInput["lignes"][number]): Ligne => {
+      const { poids, ...rest } = l;
+      return { ...rest, identifiant: null, infos: poids !== null ? { poids } : {} };
+    };
+    if (FROM_TABLE.includes(input.type) && input.lignes.some((l) => l.identifiant)) {
       tableRows = (await readAllRows(s, LIGNES_TABLE)).rows;
       const byId = new Map(tableRows.map((r) => [str(r.identifiant), r]));
       const prevById = new Map((previous?.contenu.lignes || []).filter((l) => l.identifiant).map((l) => [l.identifiant as string, l]));
+      const bloquees = lignesBloquees(tableRows, draftTag(draftId));
+      const transport = new Map<string, Set<string>>(); // commande → sources cochées
       lignes = input.lignes.map((l) => {
-        const r = byId.get(l.identifiant as string);
-        if (!r) throw new InvalidFacture(`Ligne ${l.identifiant} introuvable dans ${LIGNES_TABLE}.`);
+        if (!l.identifiant) return saisie(l);
+        const r = byId.get(l.identifiant);
+        if (!r) throw new InvalidFacture(`La ligne ${l.identifiant} n'existe plus parmi les lignes à facturer.`);
         if (!matchesClient(r, client)) throw new InvalidFacture(`La ligne ${l.identifiant} n'est pas au client ${client.nom}.`);
         const mine = str(r.numero_facture) === draftTag(draftId);
-        if (!mine && !isLibre(r)) throw new FactureConflict(`La ligne ${l.identifiant} est déjà facturée ou réservée (${str(r.numero_facture) || "facturée"}).`);
+        if (!mine && !isLibre(r)) throw new FactureConflict(`La ligne ${l.identifiant} est déjà facturée ou réservée (${reservationLabel(r)}).`);
+        const bloquee = bloquees.get(l.identifiant);
+        if (bloquee) throw new FactureConflict(`La ligne ${l.identifiant} ne peut plus être facturée : ${bloquee}.`);
+        const cmd = str(r.numero_commande);
+        if (cmd && sourceOf(r) && natureOf(r) === "transport") {
+          if (!transport.has(cmd)) transport.set(cmd, new Set());
+          transport.get(cmd)!.add(sourceOf(r));
+        }
         const built = ligneFromTable(l, r);
         // Déjà réservée par ce brouillon : garder l'état d'avant la réservation.
-        if (mine && prevById.get(l.identifiant as string)?.avant) built.avant = prevById.get(l.identifiant as string)!.avant;
+        if (mine && prevById.get(l.identifiant)?.avant) built.avant = prevById.get(l.identifiant)!.avant;
         return built;
       });
+      for (const [cmd, sources] of transport) {
+        if (sources.size > 1) throw new InvalidFacture(`Commande ${cmd} : facturez soit le transport de la commande, soit celui de ses voyages, pas les deux.`);
+      }
     } else {
-      if (!input.lignes.length) throw new InvalidFacture("Saisissez au moins une ligne.");
-      lignes = input.lignes.map((l) => ({ ...l, identifiant: null, infos: {} }));
+      lignes = input.lignes.map(saisie);
     }
   }
 
@@ -762,7 +886,7 @@ async function buildContenu(ctx: Ctx, input: FactureInput, factures: ApiFacture[
 function headerRow(id: number, type: FactureType, statut: string, contenu: Contenu, totaux: Totaux, extra: Partial<Row>): Row {
   const packed = packContenu(contenu);
   if (packed.length > CONTENU_MAX) {
-    throw new InvalidFacture(`Facture trop longue pour la colonne contenu (${packed.length} caractères sur ${CONTENU_MAX}) : réduisez le nombre de lignes ou agrandissez la colonne dans le Studio.`);
+    throw new InvalidFacture(`Facture trop longue (${packed.length} caractères sur ${CONTENU_MAX} enregistrables) : réduisez le nombre de lignes ou la longueur des descriptions.`);
   }
   return {
     id,
@@ -795,7 +919,7 @@ function headerRow(id: number, type: FactureType, statut: string, contenu: Conte
  * Applique `marks` (identifiant → nouvel état) aux lignes de jtrucks_facture,
  * en vérifiant que chacune est toujours dans l'état attendu (`expect`).
  */
-async function markLignes(
+export async function markLignes(
   s: DataSession,
   rows: Row[],
   marks: Map<string, { numero_facture: string | null; facturee: boolean | null; tva_ligne?: boolean | null }>,
@@ -809,7 +933,7 @@ async function markLignes(
   const after: Row[] = [];
   for (const [id, m] of marks) {
     const r = byId.get(id);
-    if (!r) throw new FactureConflict(`Ligne ${id} introuvable dans ${LIGNES_TABLE}.`);
+    if (!r) throw new FactureConflict(`La ligne ${id} n'existe plus parmi les lignes à facturer.`);
     if (!expect(r)) throw new FactureConflict(`La ligne ${id} a changé entre-temps (${str(r.numero_facture) || "libre"}). Actualisez.`);
     before.push(r);
     after.push({ ...r, numero_facture: m.numero_facture, facturee: m.facturee, ...(m.tva_ligne === undefined ? {} : { tva_ligne: m.tva_ligne }) });
@@ -817,7 +941,7 @@ async function markLignes(
   return { fields, ...(await updateRows(s, LIGNES_TABLE, fields, before, after, meta)) };
 }
 
-async function undoMarks(s: DataSession, done: { fields: Field[]; before: Row[] } | null) {
+export async function undoMarks(s: DataSession, done: { fields: Field[]; before: Row[] } | null) {
   if (!done) return true;
   return restoreRows(s, LIGNES_TABLE, done.fields, done.before);
 }
@@ -854,7 +978,7 @@ export function createDraft(s: DataSession, input: FactureInput, login: string):
 
     // Réservation des lignes ; en cas d'échec, le brouillon est retiré.
     if (FROM_TABLE.includes(input.type)) {
-      const marks = new Map(contenu.lignes.map((l) => [l.identifiant as string, { numero_facture: draftTag(id), facturee: true }]));
+      const marks = new Map(contenu.lignes.filter((l) => l.identifiant).map((l) => [l.identifiant as string, { numero_facture: draftTag(id), facturee: true }]));
       try {
         await markLignes(s, tableRows, marks, isLibre, { kind: "facture-brouillon", id, by: login });
       } catch (err) {
@@ -879,9 +1003,9 @@ export function updateDraft(s: DataSession, id: number, input: FactureInput, log
     let marked: Awaited<ReturnType<typeof markLignes>> = null;
     if (FROM_TABLE.includes(input.type)) {
       const tag = draftTag(id);
-      const now = new Set(contenu.lignes.map((l) => l.identifiant as string));
+      const now = new Set(contenu.lignes.filter((l) => l.identifiant).map((l) => l.identifiant as string));
       const marks = new Map<string, { numero_facture: string | null; facturee: boolean | null; tva_ligne?: boolean | null }>();
-      for (const l of contenu.lignes) if (!old.contenu.lignes.some((o) => o.identifiant === l.identifiant)) marks.set(l.identifiant as string, { numero_facture: tag, facturee: true });
+      for (const l of contenu.lignes) if (l.identifiant && !old.contenu.lignes.some((o) => o.identifiant === l.identifiant)) marks.set(l.identifiant, { numero_facture: tag, facturee: true });
       for (const o of old.contenu.lignes) {
         if (o.identifiant && !now.has(o.identifiant)) marks.set(o.identifiant, { numero_facture: o.avant?.numero_facture ?? null, facturee: o.avant?.facturee ?? false });
       }
@@ -944,15 +1068,15 @@ export function emettre(s: DataSession, id: number, login: string, name: string)
     if (f.type === "Avance" && c.avance?.versee && c.avance.justificatif === "caisse") {
       if (!c.avance.piece_caisse) throw new InvalidFacture("Indiquez le numéro de la pièce de caisse du versement de l'avance.");
       if (!(await pieceCaisseValide(s, c.avance.piece_caisse))) {
-        throw new InvalidFacture(`La pièce de caisse ${c.avance.piece_caisse} n'est pas un versement exécuté dans ${CAISSE_TABLE}.`);
+        throw new InvalidFacture(`La pièce de caisse ${c.avance.piece_caisse} n'est pas un versement exécuté de la caisse.`);
       }
     }
     if (f.type === "Avoir") {
       const ref = c.avoir?.facture_initiale || "";
       const known =
-        factures.some((x) => x.statut === STATUT_EMISE && x.reference === ref) ||
+        factures.some((x) => isEmise(x.statut) && x.reference === ref) ||
         (await readAllRows(s, LIGNES_TABLE)).rows.some((r) => str(r.numero_facture) === ref);
-      if (!known) throw new InvalidFacture(`Facture initiale ${ref} introuvable (ni émise par le Monitor, ni présente dans ${LIGNES_TABLE}).`);
+      if (!known) throw new InvalidFacture(`Facture initiale ${ref} introuvable parmi les factures émises.`);
     }
 
     const today = doualaDay();
@@ -973,20 +1097,22 @@ export function emettre(s: DataSession, id: number, login: string, name: string)
       reference = `${numero}/${yy}/${c.client.code}/${SUFFIX.Solde}`;
       checkReferenceLength(reference);
     } else {
-      // Compteur du client (d'un prospect : celui de « Clients Divers »).
+      // Compteur du client (d'un client divers : celui de « Clients Divers », code DIV).
       const clients = await readAllRows(s, ref.clientTable);
-      const nom = c.client.prospect ? CLIENTS_DIVERS : c.client.nom;
-      const clientRow = clients.rows.find((r) => str(r.nom) === nom);
-      if (!clientRow) throw new InvalidFacture(c.client.prospect ? `Pas de client « ${CLIENTS_DIVERS} » dans ${ref.clientTable} pour numéroter la pro-forma d'un prospect.` : `Client ${nom} introuvable dans ${ref.clientTable}.`);
+      const clientRow = c.client.prospect
+        ? diversRow(clients.rows)
+        : clients.rows.find((r) => str(r.nom) === c.client.nom);
+      if (!clientRow) throw new InvalidFacture(c.client.prospect ? `Le client « ${CLIENTS_DIVERS} » (code ${CODE_DIVERS}) n'existe pas dans la liste des clients : ajoutez-le pour numéroter les factures des clients divers.` : `Client ${c.client.nom} introuvable dans la liste des clients.`);
+      const nom = str(clientRow.nom);
       const code = c.client.prospect ? str(clientRow.code) : c.client.code || str(clientRow.code);
-      if (!code) throw new InvalidFacture(`Le client ${nom} n'a pas de code dans ${ref.clientTable} : impossible de numéroter la facture.`);
+      if (!code) throw new InvalidFacture(`Le client ${nom} n'a pas de code : impossible de numéroter la facture.`);
       const col = COUNTER[f.type];
       sequence = (num(clientRow[col]) ?? 0) + 1;
       numero = String(sequence).padStart(3, "0");
       reference = `${numero}${c.infos.marquage}/${yy}/${code}/${SUFFIX[f.type]}`;
       if (c.client.prospect) c.client.code = code;
-      if (factures.some((x) => x.statut === STATUT_EMISE && x.reference === reference)) {
-        throw new FactureConflict(`La référence ${reference} existe déjà : vérifiez le compteur ${col} du client ${nom}.`);
+      if (factures.some((x) => isEmise(x.statut) && x.reference === reference)) {
+        throw new FactureConflict(`La référence ${reference} existe déjà : vérifiez le compteur de factures du client ${nom}.`);
       }
       checkReferenceLength(reference);
       const fields = await tableFields(s, ref.clientTable);
@@ -1010,7 +1136,7 @@ export function emettre(s: DataSession, id: number, login: string, name: string)
       if (FROM_TABLE.includes(f.type)) {
         const tag = draftTag(id);
         const rows = (await readAllRows(s, LIGNES_TABLE)).rows;
-        const marks = new Map(c.lignes.map((l) => [l.identifiant as string, { numero_facture: reference, facturee: true, tva_ligne: l.tva }]));
+        const marks = new Map(c.lignes.filter((l) => l.identifiant).map((l) => [l.identifiant as string, { numero_facture: reference, facturee: true, tva_ligne: l.tva }]));
         marked = await markLignes(s, rows, marks, (r) => str(r.numero_facture) === tag, { kind: "facture-emission", id, reference, by: login });
       }
     } catch (err) {

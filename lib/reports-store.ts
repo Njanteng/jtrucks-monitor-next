@@ -19,7 +19,7 @@
  * la liste. Tant que ce n'est pas fait, la liste les montre quand même, avec
  * un id négatif (ils ne se modifient pas).
  */
-import { json } from "./http";
+import { errorJson, json, writeFailedJson } from "./http";
 import {
   DataForbidden,
   DataUpstreamError,
@@ -281,12 +281,12 @@ export function reportFailure(err: unknown): Response {
   if (err instanceof InvalidRows) {
     const size = err.message.match(/definition : (\d+) caractères au plus/);
     const message = size
-      ? `Rapport trop volumineux : sa définition dépasse ${size[1]} caractères (colonne definition de ${REPORTS_TABLE}). Retirez des colonnes ou des filtres.`
+      ? `Rapport trop volumineux (${size[1]} caractères au plus pour sa définition). Retirez des colonnes ou des filtres.`
       : `Rapport refusé : ${err.message}`;
-    return json({ error: "bad_request", message }, 400);
+    return errorJson("bad_request", message, 400);
   }
-  if (err instanceof RewriteError) return json({ error: "write_failed", message: err.message, restored: err.restored }, 502);
-  if (err instanceof DataUpstreamError) return json({ error: "upstream", message: err.message }, err.status);
+  if (err instanceof RewriteError) return writeFailedJson(err.message, err.restored);
+  if (err instanceof DataUpstreamError) return errorJson("upstream", err.message, err.status);
   console.error("[reports]", err);
-  return json({ error: "server_error", message: err instanceof Error ? err.message : "Erreur inattendue." }, 500);
+  return errorJson("server_error", err instanceof Error ? err.message : "", 500);
 }

@@ -12,7 +12,7 @@ import type { NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { TARGET_HOST } from "@/lib/formsolution";
 import { DataUpstreamError, InvalidRows, RewriteError, sessionOf } from "@/lib/formsolution-data";
-import { json, sameOrigin } from "@/lib/http";
+import { errorJson, json, sameOrigin, writeFailedJson } from "@/lib/http";
 import { EtatModifie, InvalidCloture, cloturer, derniereCloture, lireEtat, parseCloture } from "@/lib/rapport-journalier";
 
 export const runtime = "nodejs";
@@ -20,12 +20,12 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 function failure(err: unknown): Response {
-  if (err instanceof InvalidCloture || err instanceof InvalidRows) return json({ error: "bad_request", message: err.message }, 400);
-  if (err instanceof EtatModifie) return json({ error: "conflict", message: err.message }, 409);
-  if (err instanceof RewriteError) return json({ error: "write_failed", message: err.message, restored: err.restored }, 502);
-  if (err instanceof DataUpstreamError) return json({ error: "upstream", message: err.message }, err.status);
+  if (err instanceof InvalidCloture || err instanceof InvalidRows) return errorJson("bad_request", err.message, 400);
+  if (err instanceof EtatModifie) return errorJson("conflict", err.message, 409);
+  if (err instanceof RewriteError) return writeFailedJson(err.message, err.restored);
+  if (err instanceof DataUpstreamError) return errorJson("upstream", err.message, err.status);
   console.error("[rapport-journalier]", err);
-  return json({ error: "server_error", message: err instanceof Error ? err.message : "Erreur inattendue." }, 500);
+  return errorJson("server_error", err instanceof Error ? err.message : "", 500);
 }
 
 export async function GET(req: NextRequest): Promise<Response> {
