@@ -23,7 +23,8 @@
         // doLogin() a posé les cookies via /api/login et marqué la session
         // active : il ne reste qu'à entrer dans le dashboard.
         errorEl.hidden = true;
-        window.location.href = "/";
+        // Session expirée : retour à l'onglet où l'on était (la facture en cours est rétablie là).
+        window.location.href = typeof urlApresConnexion === "function" ? urlApresConnexion() : "/";
         return;
       } catch (err) {
         console.warn("Échec de connexion :", err.message);
