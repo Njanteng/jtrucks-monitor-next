@@ -77,7 +77,7 @@ async function deApi(method, path = "", body) {
     throw new Error("Session expirée : reconnectez-vous.");
   }
   if (!res.ok) {
-    const err = new Error((data && data.message) || `Erreur ${res.status}.`);
+    const err = new Error((data && data.message) || "Le service est momentanément indisponible. Réessayez dans un instant.");
     err.status = res.status;
     err.data = data;
     throw err;
@@ -170,7 +170,7 @@ function mountDossierEditButton(drawerEl, row, title, hideDrawer) {
       deEl("button", {
         type: "button",
         class: "btn-refresh de-open",
-        title: "Modifier les données de ce dossier dans FormSolution",
+        title: "Modifier les données de ce dossier",
         onclick: () => {
           // L'éditeur s'ouvre une fois le panneau fermé : deux pièges de focus Bootstrap ne cohabitent pas.
           if (!drawerEl.classList.contains("show")) return openDossierEditor(uuid, title);
@@ -242,6 +242,7 @@ async function deLoad() {
     DossierEdit.values.clear();
   } catch (e) {
     DossierEdit.error = e.message;
+    DossierEdit.errorDetail = (e.data && e.data.detail) || "";
   } finally {
     DossierEdit.loading = false;
     deRender();
@@ -258,12 +259,12 @@ function deRender() {
   const close = deEl("button", { type: "button", class: "btn-refresh", "data-bs-dismiss": "modal", text: DossierEdit.stage === "done" ? "Fermer" : "Annuler" });
 
   if (DossierEdit.loading) {
-    body.replaceChildren(deEl("div", { class: "de-wait" }, [deEl("span", { class: "spinner-border spinner-border-sm", "aria-hidden": "true" }), " Lecture du dossier dans FormSolution…"]));
+    body.replaceChildren(deEl("div", { class: "de-wait" }, [deEl("span", { class: "spinner-border spinner-border-sm", "aria-hidden": "true" }), " Lecture du dossier…"]));
     footer.replaceChildren(close);
     return;
   }
   if (DossierEdit.error) {
-    body.replaceChildren(deEl("div", { class: "alert alert-danger", role: "alert", text: DossierEdit.error }));
+    body.replaceChildren(deEl("div", { class: "alert alert-danger", role: "alert", text: DossierEdit.error }, DossierEdit.errorDetail ? deEl("details", { class: "app-error-details" }, [deEl("summary", { text: "Détails" }), deEl("pre", { text: DossierEdit.errorDetail })]) : null));
     footer.replaceChildren(close, deEl("button", { type: "button", class: "btn-refresh", onclick: deLoad, text: "Réessayer" }));
     return;
   }
@@ -274,7 +275,7 @@ function deRender() {
   }
   if (DossierEdit.stage === "recap") return deRenderRecap(body, footer, close);
   if (DossierEdit.stage === "busy") {
-    body.replaceChildren(deEl("div", { class: "de-wait" }, [deEl("span", { class: "spinner-border spinner-border-sm", "aria-hidden": "true" }), ` Modification en cours (${deChanges().length} champ(s) et leurs copies, un appel FormSolution par champ)…`]));
+    body.replaceChildren(deEl("div", { class: "de-wait" }, [deEl("span", { class: "spinner-border spinner-border-sm", "aria-hidden": "true" }), ` Modification en cours (${deChanges().length} champ(s) et leurs copies)…`]));
     footer.replaceChildren();
     return;
   }
@@ -349,7 +350,7 @@ function deRenderEdit(body, footer, close) {
   body.replaceChildren(...[
     deHeader(),
     locked ? deEl("div", { class: "alert alert-warning de-alert", role: "alert" }, [deEl("i", { class: "bi bi-lock-fill", "aria-hidden": "true" }), " ", locked]) : null,
-    !locked ? deEl("p", { class: "de-note" }, "Chaque champ est modifié dans FormSolution par la tâche set_value_parametrable ; sa copie FS|… (lue par les vues) suit automatiquement. Aucun recalcul : corrigez aussi les champs calculés (écart, consommation, montants…).") : null,
+    !locked ? deEl("p", { class: "de-note" }, "Chaque champ est modifié dans le dossier ; sa copie (lue par les tableaux) suit automatiquement. Aucun recalcul : corrigez aussi les champs calculés (écart, consommation, montants…).") : null,
     toolbar,
     groups.length ? deEl("div", { class: "de-groups" }, groups) : deEl("p", { class: "de-empty", text: "Aucun champ ne correspond à la recherche." }),
     deHistory()
@@ -480,7 +481,7 @@ function deRenderRecap(body, footer, close) {
   const neighbours = deNeighbours(changes);
   body.replaceChildren(...[
     deHeader(),
-    deEl("p", { class: "de-note", text: "Vérifiez avant d'enregistrer. Chaque ligne est écrite dans le dossier FormSolution et inscrite au journal jtrucks_modifications_dossiers. Si une écriture échoue, les champs déjà modifiés reprennent leur ancienne valeur." }),
+    deEl("p", { class: "de-note", text: "Vérifiez avant d'enregistrer. Chaque ligne est écrite dans le dossier et inscrite à l'historique des modifications. Si une écriture échoue, les champs déjà modifiés reprennent leur ancienne valeur." }),
     deEl("div", { class: "data-table-wrap" }, deEl("table", { class: "data-table de-recap" }, [
       deEl("thead", {}, deEl("tr", {}, ["Champ", "Ancienne valeur", "Nouvelle valeur", "Type"].map((h) => deEl("th", { text: h })))),
       deEl("tbody", {}, rows)
@@ -495,7 +496,7 @@ function deRenderRecap(body, footer, close) {
   footer.replaceChildren(
     close,
     deEl("button", { type: "button", class: "btn-refresh", onclick: () => { DossierEdit.stage = "edit"; deRender(); }, text: "Retour" }),
-    deEl("button", { type: "button", class: "btn-refresh de-primary", id: "de-confirm", onclick: deSubmit }, [deEl("i", { class: "bi bi-check2-circle", "aria-hidden": "true" }), " Enregistrer dans FormSolution"])
+    deEl("button", { type: "button", class: "btn-refresh de-primary", id: "de-confirm", onclick: deSubmit }, [deEl("i", { class: "bi bi-check2-circle", "aria-hidden": "true" }), " Enregistrer"])
   );
 }
 
@@ -511,7 +512,7 @@ async function deSubmit() {
     deRefreshData();
   } catch (e) {
     const d = e.data || {};
-    DossierEdit.result = { ok: false, status: e.status, code: d.error, message: e.message, resultats: d.resultats || [], restored: d.restored };
+    DossierEdit.result = { ok: false, status: e.status, code: d.error, message: e.message, detail: d.detail || "", resultats: d.resultats || [], restored: d.restored };
     if (d.error === "apply_failed") deRefreshData();
   }
   DossierEdit.stage = "done";
@@ -541,9 +542,9 @@ function deRenderDone(body, footer, close) {
   body.replaceChildren(...[
     deHeader(),
     r.ok
-      ? deEl("div", { class: "alert alert-success de-alert", role: "status" }, [deEl("i", { class: "bi bi-check-circle-fill", "aria-hidden": "true" }), " Modification enregistrée et vérifiée dans FormSolution. Les tableaux du Monitor sont rechargés."])
-      : deEl("div", { class: `alert ${r.restored === false ? "alert-danger" : "alert-warning"} de-alert`, role: "alert", text: r.message }),
-    r.ok && !r.journal ? deEl("div", { class: "alert alert-warning de-alert", role: "alert", text: `Le journal jtrucks_modifications_dossiers n'a pas pu être écrit : ${r.journalErreur || "erreur inconnue"}.` }) : null,
+      ? deEl("div", { class: "alert alert-success de-alert", role: "status" }, [deEl("i", { class: "bi bi-check-circle-fill", "aria-hidden": "true" }), " Modification enregistrée et vérifiée. Les tableaux du Monitor sont rechargés."])
+      : deEl("div", { class: `alert ${r.restored === false ? "alert-danger" : "alert-warning"} de-alert`, role: "alert", text: r.message }, r.detail ? deEl("details", { class: "app-error-details" }, [deEl("summary", { text: "Détails" }), deEl("pre", { text: r.detail })]) : null),
+    r.ok && !r.journal ? deEl("div", { class: "alert alert-warning de-alert", role: "alert", text: "La modification est faite, mais elle n'a pas pu être inscrite à l'historique des modifications." }, r.journalErreur ? deEl("details", { class: "app-error-details" }, [deEl("summary", { text: "Détails" }), deEl("pre", { text: r.journalErreur })]) : null) : null,
     table
   ].filter(Boolean));
   footer.replaceChildren(
@@ -558,7 +559,7 @@ function deRenderDone(body, footer, close) {
 
 function deHistory() {
   const { journal, journalErreur } = DossierEdit.data;
-  if (journalErreur) return deEl("p", { class: "de-empty", text: `Historique indisponible : ${journalErreur}` });
+  if (journalErreur) return deEl("div", { class: "de-empty" }, [deEl("p", { text: "Historique indisponible pour le moment." }), deEl("details", { class: "app-error-details" }, [deEl("summary", { text: "Détails" }), deEl("pre", { text: journalErreur })])]);
   if (!journal.length) return deEl("p", { class: "de-empty", text: "Aucune modification faite depuis le Monitor sur ce dossier." });
   return deEl("details", { class: "de-group de-history" }, [
     deEl("summary", {}, [deEl("span", { text: "Historique des modifications faites depuis le Monitor" }), deEl("span", { class: "de-group__count", text: String(journal.length) })]),

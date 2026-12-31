@@ -15,13 +15,19 @@
  * Calculs (comme le module) : montant = PU × quantité ; remise en % ou en
  * valeur ; net HT = montant − remise ; TVA 19,25 % si la ligne y est soumise ;
  * TTC = net HT + TVA. Avance : % ou valeur du TTC ; solde = TTC − avance.
+ *
+ * Lignes : celles de jtrucks_facture (cochées) et des lignes saisies dans la
+ * facture seule. Transport d'une commande et transport de ses voyages
+ * s'excluent (lignes grisées). Client absent de la liste : client divers.
+ * Suivi des factures émises (paiements, relances, litiges, rejet) :
+ * lib/factures-suivi.ts.
  */
 
 const FC_API = "/api/factures";
 const FC_TVA = 0.1925;
 
 const FC_TYPES = [
-  { id: "Globale", label: "Globale", titre: "Facture globale", lignes: "table", hint: "Lignes à facturer du client (jtrucks_facture)" },
+  { id: "Globale", label: "Globale", titre: "Facture globale", lignes: "table", hint: "Lignes à facturer du client, et lignes ajoutées au besoin" },
   { id: "Avance", label: "Avance", titre: "Facture d'avance", lignes: "table", hint: "Avance sur des lignes à facturer ; le solde se fera ensuite" },
   { id: "Solde", label: "Solde", titre: "Facture de solde", lignes: "avance", hint: "Solde d'une facture d'avance émise" },
   { id: "Avoir", label: "Avoir", titre: "Facture d'avoir", lignes: "saisie", hint: "Avoir sur une facture émise, lignes saisies" },
@@ -29,6 +35,20 @@ const FC_TYPES = [
 ];
 const FC_TYPE = Object.fromEntries(FC_TYPES.map((t) => [t.id, t]));
 const FC_MODES_PAIEMENT = ["Espèces", "Chèque", "Virement", "Autre"];
+/** Factures qui se suivent (paiements…) : comme SUIVIES de lib/factures-suivi.ts. */
+const FC_SUIVIES = ["Globale", "Avance", "Solde"];
+const FC_EVENEMENTS = {
+  PAIEMENT: "Paiement",
+  RELANCE: "Relance",
+  LITIGE: "Litige",
+  FIN_LITIGE: "Fin du litige",
+  REJET: "Rejet par le client"
+};
+const FC_NATURES = [
+  ["tout", "Tout"],
+  ["transport", "Transport"],
+  ["charge", "Charges"]
+];
 
 /** Personnalisation : [clé, libellé, coché par défaut]. Mêmes rubriques que le module. */
 const FC_ENTETE = [
@@ -102,8 +122,13 @@ const FacturesState = {
   loading: null,
   loaded: false,
   error: "",
+  errorDetail: "",
   filtre: "",
   editor: null,
+  // Suivi des factures émises : événements lus avec les factures, panneau ouvert.
+  suivi: { disponible: false, evenements: [] },
+  suiviId: null,
+  suiviForm: null,
   // Lignes libres de jtrucks_facture regroupées par client (GET /lignes sans client).
   resume: null,
   resumeLignes: [],
@@ -404,11 +429,26 @@ async function fcApi(method, path = "", body) {
     throw new Error("Session expirée : reconnectez-vous.");
   }
   if (!res.ok) {
-    const err = new Error((data && data.message) || `Erreur ${res.status}.`);
+    const err = new Error((data && data.message) || "Le service est momentanément indisponible. Réessayez dans un instant.");
     err.status = res.status;
+    err.detail = (data && data.detail) || "";
     throw err;
   }
   return data;
+}
+
+/** Notification d'erreur : message lisible, détail technique replié (« Détails »). */
+function fcError(err, fallback, duration = 12000) {
+  notify((err && err.message) || fallback, "error", { duration, details: err && err.detail });
+}
+
+/** Bloc d'erreur dans la page, avec le détail technique replié. */
+function fcErrorBox(message, detail, extra = null) {
+  return fcEl("div", { class: "rj-msg rj-msg--error" }, [
+    fcEl("div", { text: message }),
+    detail ? fcEl("details", { class: "app-error-details" }, [fcEl("summary", { text: "Détails" }), fcEl("pre", { text: detail })]) : null,
+    extra
+  ]);
 }
 
 function loadFactures(force = false) {
@@ -416,16 +456,20 @@ function loadFactures(force = false) {
   if (s.loading) return s.loading;
   if (s.loaded && !force) return Promise.resolve();
   s.error = "";
+  s.errorDetail = "";
   s.loading = fcApi("GET")
     .then((data) => {
       s.factures = data.factures || [];
       s.refs = data.referentiels || s.refs;
+      s.suivi = data.suivi || { disponible: false, evenements: [] };
       s.user = data.user;
       s.source = data.source || "";
       s.loaded = true;
+      if (s.suiviId && !fcFacture(s.suiviId)) s.suiviId = null;
     })
     .catch((e) => {
       s.error = e.message || "Chargement impossible.";
+      s.errorDetail = e.detail || "";
     })
     .finally(() => {
       s.loading = null;
@@ -442,6 +486,7 @@ async function fcLoadResume() {
   if (s.resumeLoading) return;
   s.resumeLoading = true;
   s.resumeError = "";
+  s.resumeErrorDetail = "";
   renderFactures();
   try {
     const data = await fcApi("GET", "/lignes");
@@ -450,6 +495,7 @@ async function fcLoadResume() {
     s.resumeLignes = (data.lignes || []).map((r) => ({ groupe: r._groupe, q: fcSearchText(Object.entries(r).filter(([k]) => k !== "_groupe").map(([, v]) => v)) }));
   } catch (e) {
     s.resumeError = e.message || "Lecture des lignes à facturer impossible.";
+    s.resumeErrorDetail = e.detail || "";
   } finally {
     s.resumeLoading = false;
     renderFactures();
@@ -459,6 +505,7 @@ async function fcLoadResume() {
 function fcFactureClient(nom, filtre = "") {
   const e = FacturesState.editor;
   if (e && e.dirty && !(FC_TYPE[e.type].lignes === "table" && !e.client.nom) && !window.confirm("Abandonner la facture en cours ?")) return;
+  FacturesState.suiviId = null;
   if (!e || e.id || FC_TYPE[e.type].lignes !== "table") fcOpenEditor(fcNewEditor("Globale"));
   // La recherche qui a mené au client filtre aussi ses lignes.
   FacturesState.editor.lignesFiltre = filtre;
@@ -470,7 +517,7 @@ function fcFactureClient(nom, filtre = "") {
 function fcRenderResume(compact = false) {
   const s = FacturesState;
   if (s.resumeLoading && !s.resume) return fcEl("div", { class: "block-state" }, [fcEl("i", { class: "bi bi-arrow-repeat rj-spin", "aria-hidden": "true" }), " Lecture des lignes à facturer…"]);
-  if (s.resumeError && !s.resume) return fcEl("div", { class: "rj-msg rj-msg--error" }, [s.resumeError, " ", fcEl("button", { type: "button", class: "btn-refresh fc-btn-sm", onclick: fcLoadResume }, "Réessayer")]);
+  if (s.resumeError && !s.resume) return fcErrorBox(s.resumeError, s.resumeErrorDetail, fcEl("button", { type: "button", class: "btn-refresh fc-btn-sm", onclick: fcLoadResume }, "Réessayer"));
   if (!s.resume) return null;
   const q = s.resumeFiltre.trim();
   // Recherche : nom / code du client, ou n'importe quel champ d'une de ses lignes.
@@ -481,21 +528,22 @@ function fcRenderResume(compact = false) {
     .filter((x) => !q || x.parNom || x.n > 0);
   const total = s.resume.reduce((a, g) => a + g.lignes, 0);
   const inconnues = s.resume.filter((g) => !g.connu).reduce((a, g) => a + g.lignes, 0);
+  const bloquees = s.resume.reduce((a, g) => a + (g.bloquees || 0), 0);
   const trouvees = rows.reduce((a, x) => a + (x.parNom ? x.g.lignes : x.n), 0);
   const can = fcCanEdit();
   const body = rows.map(({ g, parNom, n }) => fcEl("tr", { class: g.connu ? null : "fc-row--off" }, [
-    fcEl("td", {}, [fcEl("strong", { text: g.nom }), g.connu ? null : fcEl("div", { class: "rj-msg-inline", text: "Client absent de la table clients : à corriger dans jtrucks_facture" })]),
+    fcEl("td", {}, [fcEl("strong", { text: g.nom }), g.connu ? null : fcEl("div", { class: "fc-hint-inline", text: "Absent de la liste des clients : facturé comme client divers (code DIV)" })]),
     fcEl("td", { class: "fc-ref", text: g.code || "—" }),
     fcEl("td", { class: "cell-num", text: q && !parNom ? `${n} / ${g.lignes}` : String(g.lignes) }),
     fcEl("td", { class: "cell-num", text: fcFmt(g.montant_ht) }),
     fcEl("td", { text: g.du ? (g.du === g.au ? rapportFrDate(g.du) : `${rapportFrDate(g.du)} → ${rapportFrDate(g.au)}`) : "" }),
-    fcEl("td", {}, can && g.connu ? fcEl("button", { type: "button", class: "btn-refresh fc-btn-sm", title: q && !parNom ? "Ouvre la facture avec les lignes qui correspondent à la recherche" : null, onclick: () => fcFactureClient(g.nom, q && !parNom ? q : "") }, [fcEl("i", { class: "bi bi-receipt", "aria-hidden": "true" }), " Facturer"]) : null)
+    fcEl("td", {}, can ? fcEl("button", { type: "button", class: "btn-refresh fc-btn-sm", title: q && !parNom ? "Ouvre la facture avec les lignes qui correspondent à la recherche" : null, onclick: () => fcFactureClient(g.nom, q && !parNom ? q : "") }, [fcEl("i", { class: "bi bi-receipt", "aria-hidden": "true" }), " Facturer"]) : null)
   ]));
   const inputId = compact ? "fc-resume-q-ed" : "fc-resume-q";
   return fcEl("div", { class: "fc-resume" }, [
     fcEl("div", { class: "rj-section__head" }, [
       fcEl("span", { class: "rj-section__title", text: compact ? "Choisir un client à facturer" : "Lignes à facturer par client" }),
-      fcEl("span", { class: "rj-hint", text: q ? `${trouvees} ligne(s) trouvée(s) chez ${rows.length} client(s)` : `${total} ligne(s) non facturée(s) dans jtrucks_facture${inconnues ? `, dont ${inconnues} sans client reconnu` : ""}` })
+      fcEl("span", { class: "rj-hint", text: q ? `${trouvees} ligne(s) trouvée(s) chez ${rows.length} client(s)` : `${total} ligne(s) à facturer${inconnues ? `, dont ${inconnues} de clients divers` : ""}${bloquees ? ` · ${bloquees} ligne(s) bloquée(s) : commande ou voyage déjà facturé` : ""}` })
     ]),
     fcEl("div", { class: "list-search fc-search" }, [fcEl("i", { class: "bi bi-search" }), fcEl("input", {
       type: "search",
@@ -510,7 +558,7 @@ function fcRenderResume(compact = false) {
     })]),
     fcEl("div", { class: "data-table-wrap data-table-wrap--scroll fc-resume__box" }, fcEl("table", { class: "data-table" }, [
       fcEl("thead", {}, fcEl("tr", {}, ["Client", "Code", q ? "Lignes trouvées" : "Lignes", "Montant HT", "Chargements", ""].map((h, i) => fcEl("th", { class: i === 2 || i === 3 ? "cell-num" : null, text: h })))),
-      fcEl("tbody", {}, body.length ? body : fcEl("tr", {}, fcEl("td", { colspan: 6, class: "rj-na-text", text: s.resume.length ? "Aucune ligne ne correspond à la recherche." : "Aucune ligne à facturer dans jtrucks_facture." })))
+      fcEl("tbody", {}, body.length ? body : fcEl("tr", {}, fcEl("td", { colspan: 6, class: "rj-na-text", text: s.resume.length ? "Aucune ligne ne correspond à la recherche." : "Aucune ligne à facturer." })))
     ]))
   ]);
 }
@@ -564,12 +612,15 @@ function fcEmptyInfos() {
 }
 
 function fcEmptyClient() {
-  return { nom: "", code: "", prospect: false, niu: "", rc: "", ville: "", bp: "", telephone: "", email: "", adresse: "" };
+  return { nom: "", nom_affiche: "", code: "", prospect: false, niu: "", rc: "", ville: "", bp: "", telephone: "", email: "", adresse: "" };
 }
 
+/** Ligne saisie (dans la facture seule, jamais dans jtrucks_facture). */
 function fcManualLine() {
-  return { identifiant: null, description: "", unite: "", prix_unitaire: "", quantite: "1", remise_mode: "aucune", remise: "", tva: true, infos: {}, selected: true };
+  return { identifiant: null, description: "", unite: "", prix_unitaire: "", quantite: "1", remise_mode: "aucune", remise: "", tva: true, poids: "", infos: {}, selected: true };
 }
+
+const fcNumText = (v) => (v === null || v === undefined || v === "" ? "" : String(v));
 
 /** Ligne du contenu enregistré → ligne de l'éditeur (nombres en texte). */
 function fcEditLine(l, selected = true) {
@@ -582,6 +633,7 @@ function fcEditLine(l, selected = true) {
     remise_mode: l.remise_mode || "aucune",
     remise: l.remise ? String(l.remise) : "",
     tva: !!l.tva,
+    poids: fcNumText(l.infos && l.infos.poids),
     infos: l.infos || {},
     selected
   };
@@ -599,6 +651,8 @@ function fcNewEditor(type = "Globale", preset = {}) {
     lignesLoading: false,
     lignesError: "",
     lignesFiltre: "",
+    lignesNature: "tout",
+    bulk: { remise_mode: "pourcent", remise: "" },
     infos: fcEmptyInfos(),
     avance: { mode: "pourcent", valeur: "", versee: false, justificatif: "caisse", piece_caisse: "", check: null },
     soldeDe: null,
@@ -650,12 +704,16 @@ function fcSelectedLines(e) {
 
 /** Facture (forme de l'API) à partir de l'éditeur : sert à l'aperçu PDF. */
 function fcEditorAsFacture(e) {
-  const lignes = fcSelectedLines(e).map((l) => ({
-    ...l,
-    prix_unitaire: fcParse(l.prix_unitaire) ?? 0,
-    quantite: fcParse(l.quantite) ?? 0,
-    remise: fcParse(l.remise) ?? 0
-  }));
+  const lignes = fcSelectedLines(e).map((l) => {
+    const poids = fcParse(l.poids);
+    return {
+      ...l,
+      prix_unitaire: fcParse(l.prix_unitaire) ?? 0,
+      quantite: fcParse(l.quantite) ?? 0,
+      remise: fcParse(l.remise) ?? 0,
+      infos: poids === null ? l.infos || {} : { ...(l.infos || {}), poids }
+    };
+  });
   const solde = fcSoldeInfo(e);
   const avance = e.type === "Avance" ? { ...e.avance, valeur: fcParse(e.avance.valeur) ?? 0 } : null;
   return {
@@ -699,7 +757,8 @@ function fcPayload(e) {
       quantite: num(l.quantite),
       remise_mode: l.remise_mode,
       remise: l.remise_mode === "aucune" ? 0 : num(l.remise),
-      tva: !!l.tva
+      tva: !!l.tva,
+      poids: fcParse(l.poids)
     })),
     infos: { ...e.infos, delai_paiement: num(e.infos.delai_paiement) },
     avance: e.type === "Avance" ? { mode: e.avance.mode, valeur: num(e.avance.valeur), versee: !!e.avance.versee, justificatif: e.avance.justificatif, piece_caisse: e.avance.piece_caisse } : null,
@@ -719,7 +778,7 @@ function fcErrors(e) {
     if (!e.client.nom) err.push("Choisissez le client.");
     else if (!e.client.prospect && !FacturesState.refs.clients.some((c) => c.nom === e.client.nom)) err.push(`Client inconnu : ${e.client.nom}.`);
     const sel = fcSelectedLines(e);
-    if (!sel.length) err.push(kind === "table" ? "Cochez au moins une ligne à facturer." : "Saisissez au moins une ligne.");
+    if (!sel.length) err.push(kind === "table" ? "Cochez au moins une ligne à facturer (ou ajoutez-en une)." : "Saisissez au moins une ligne.");
     sel.forEach((l, i) => {
       const what = `Ligne ${i + 1}`;
       if (!String(l.description).trim()) err.push(`${what} : description obligatoire.`);
@@ -727,6 +786,9 @@ function fcErrors(e) {
       const q = fcParse(l.quantite);
       if (pu === null || pu < 0) err.push(`${what} : prix unitaire invalide.`);
       if (q === null || q < 0) err.push(`${what} : quantité invalide.`);
+      if (String(l.poids ?? "").trim() && (fcParse(l.poids) === null || fcParse(l.poids) < 0)) err.push(`${what} : poids invalide.`);
+      const bloque = fcBlocage(e, l);
+      if (bloque) err.push(`${what} : ${bloque}.`);
       if (l.remise_mode !== "aucune") {
         const r = fcParse(l.remise);
         if (r === null || r < 0 || (l.remise_mode === "pourcent" && r > 100)) err.push(`${what} : remise invalide.`);
@@ -761,6 +823,7 @@ function fcWarnings(e) {
     else if (e.avance.check === false) w.push(`La pièce de caisse ${e.avance.piece_caisse} n'est pas un versement exécuté : l'émission sera refusée.`);
   }
   if (!e.client.code && e.type !== "Solde" && !e.client.prospect && e.client.nom) w.push("Ce client n'a pas de code : la facture ne pourra pas être numérotée.");
+  if (e.client.prospect && e.client.nom && e.type !== "Solde") w.push(`${e.client.nom} est absent de la liste des clients : la facture sera établie comme client divers (numéro du client « Clients Divers », code DIV).`);
   if (e.infos.mode_paiement === "Virement" && !e.infos.rib) w.push("Paiement par virement : choisissez la banque (RIB).");
   return w;
 }
@@ -768,6 +831,7 @@ function fcWarnings(e) {
 /* ───────── Éditeur : actions ───────── */
 
 function fcOpenEditor(editor) {
+  FacturesState.suiviId = null;
   FacturesState.editor = editor;
   renderFactures();
   if (FC_TYPE[editor.type].lignes === "table" && editor.client.nom) fcLoadLignes();
@@ -802,9 +866,12 @@ async function fcLoadLignes() {
     const data = await fcApi("GET", `/lignes?${q}`);
     if (FacturesState.editor !== e) return;
     const chosen = new Map(e.lignes.filter((l) => l.identifiant).map((l) => [l.identifiant, l]));
+    // Lignes saisies dans la facture : gardées, après celles du client.
+    const saisies = e.lignes.filter((l) => !l.identifiant);
     e.lignes = (data.lignes || []).map((r) => {
       const prev = chosen.get(r.identifiant);
-      if (prev) return { ...prev, raw: r, infos: prev.infos && Object.keys(prev.infos).length ? prev.infos : fcInfosOf(r) };
+      const meta = { raw: r, nature: r.nature || "transport", bloqueePar: r.bloqueePar || "" };
+      if (prev) return { ...prev, ...meta, infos: prev.infos && Object.keys(prev.infos).length ? prev.infos : fcInfosOf(r) };
       return {
         identifiant: r.identifiant,
         description: r.description || [r.source, r.reference_source].filter(Boolean).join(" "),
@@ -814,16 +881,19 @@ async function fcLoadLignes() {
         remise_mode: "aucune",
         remise: "",
         tva: r.tva_ligne === true,
+        poids: fcNumText(r.poids),
         infos: fcInfosOf(r),
-        raw: r, // ligne complète de jtrucks_facture : recherche et colonnes (non envoyée)
+        ...meta, // raw : ligne complète de jtrucks_facture, pour la recherche et les colonnes (non envoyée)
         selected: false
       };
     });
     // Lignes de ce brouillon qui ne sont plus dans la table : gardées, signalées.
     for (const [id, l] of chosen) if (!e.lignes.some((x) => x.identifiant === id)) e.lignes.push({ ...l, missing: true });
+    e.lignes.push(...saisies);
     e.lignesLoaded = true;
   } catch (err) {
     e.lignesError = err.message || "Lecture des lignes impossible.";
+    e.lignesErrorDetail = err.detail || "";
   } finally {
     e.lignesLoading = false;
     renderFactures();
@@ -853,7 +923,7 @@ const FC_LIGNE_COLS = [
   { key: "logisticien", label: "Logisticien", get: (l) => fcInfo(l, "logisticien") },
   { key: "commercial", label: "Commercial", get: (l) => fcInfo(l, "commercial") },
   { key: "client_final", label: "Client final", get: (l) => fcInfo(l, "client_final") },
-  { key: "poids", label: "Poids", num: true, get: (l) => fcFmt(fcInfo(l, "poids"), 2) },
+  { key: "poids", label: "Poids", def: true, editable: true },
   { key: "unite", label: "Unité", def: true, editable: true },
   { key: "remise", label: "Remise", def: true, editable: true },
   { key: "tva", label: "TVA", def: true, editable: true }
@@ -874,7 +944,8 @@ function fcSetClient(nom) {
     delete e.client.modePaiement;
     if (c.modePaiement && FC_MODES_PAIEMENT.includes(c.modePaiement)) e.infos.mode_paiement = c.modePaiement;
   } else {
-    e.client = { ...fcEmptyClient(), nom, prospect: e.type === "Proforma" && e.client.prospect };
+    // Absent de la liste des clients : client divers (numéroté sur « Clients Divers », code DIV).
+    e.client = { ...fcEmptyClient(), nom, prospect: !!nom };
   }
   // Les lignes réservées par un brouillon déjà enregistré restent à lui : on repart des lignes du nouveau client.
   if (FC_TYPE[e.type].lignes === "table") {
@@ -883,7 +954,7 @@ function fcSetClient(nom) {
   }
   fcMarkDirty();
   renderFactures();
-  if (c && FC_TYPE[e.type].lignes === "table") fcLoadLignes();
+  if (nom && FC_TYPE[e.type].lignes === "table") fcLoadLignes();
 }
 
 function fcSetType(type) {
@@ -923,7 +994,7 @@ async function fcCheckPiece() {
     if (e.avance.piece_caisse.trim() === piece) e.avance.check = !!data.valide;
   } catch (err) {
     e.avance.check = null;
-    notify(err.message || "Contrôle impossible.", "error");
+    fcError(err, "Contrôle impossible.", 8000);
   }
   renderFactures();
 }
@@ -950,7 +1021,7 @@ async function fcSave() {
     fcLoadResume();
     return true;
   } catch (err) {
-    notify(err.message || "Enregistrement impossible.", "error", { duration: 12000 });
+    fcError(err, "Enregistrement impossible.");
     if (err.status === 409 && FC_TYPE[e.type].lignes === "table") fcLoadLignes();
     return false;
   } finally {
@@ -971,7 +1042,7 @@ async function fcDelete(id) {
     notify(`Brouillon n° ${id} supprimé.`, "success");
     fcLoadResume();
   } catch (err) {
-    notify(err.message || "Suppression impossible.", "error", { duration: 12000 });
+    fcError(err, "Suppression impossible.");
   }
   renderFactures();
 }
@@ -1003,7 +1074,7 @@ async function fcConfirmEmission() {
     FacturesState.editor = null;
     await generateFacturePdf(f, { final: true });
   } catch (err) {
-    notify(err.message || "L'émission a échoué.", "error", { duration: 15000 });
+    fcError(err, "L'émission a échoué.", 15000);
     e.confirming = false;
   } finally {
     e.emitting = false;
@@ -1033,6 +1104,9 @@ const FC_LISTE_COLS = [
   { key: "net_a_payer", label: "Net à payer", num: true, def: true, get: (f) => fcFmt(f.totaux.net_a_payer) },
   { key: "date_echeance", label: "Échéance", get: (f) => (f.dateEcheance ? rapportFrDate(f.dateEcheance) : "") },
   { key: "statut", label: "Statut", def: true, cell: (f) => fcEl("td", {}, fcBadge(f)) },
+  { key: "paiement", label: "Paiement", def: true, cell: (f) => fcEl("td", {}, fcSuiviBadge(f)) },
+  { key: "paye", label: "Payé", num: true, get: (f) => { const st = fcEtatSuivi(f); return st ? fcFmt(st.paye) : ""; } },
+  { key: "reste", label: "Reste à payer", num: true, def: true, get: (f) => { const st = fcEtatSuivi(f); return st && st.etat !== "rejetee" ? fcFmt(st.reste) : ""; } },
   { key: "par", label: "Par", def: true, get: (f) => (f.statut === "EMISE" ? `${f.emittedBy}${f.emittedAt ? `, ${fcWhen(f.emittedAt)}` : ""}` : `${f.createdBy}${f.createdAt ? `, ${fcWhen(f.createdAt)}` : ""}`) },
   { key: "cree", label: "Créée", get: (f) => `${f.createdBy}${f.createdAt ? `, ${fcWhen(f.createdAt)}` : ""}` },
   { key: "emise", label: "Émise", get: (f) => (f.emittedBy ? `${f.emittedBy}${f.emittedAt ? `, ${fcWhen(f.emittedAt)}` : ""}` : "") }
@@ -1044,13 +1118,57 @@ function fcFactureSearchText(f) {
   return fcSearchText([
     f.reference, `brouillon n° ${f.id}`, f.type, FC_TYPE[f.type].label, f.statut === "EMISE" ? "émise" : "brouillon",
     f.client, f.codeClient, f.factureLiee, f.createdBy, f.emittedBy, fcWhen(f.createdAt), fcWhen(f.emittedAt), f.dateEcheance,
-    f.totaux, c.client, c.infos, c.avoir, c.solde && c.solde.avance_reference, c.avance && c.avance.piece_caisse,
+    f.totaux, c.client, c.infos, c.avoir, c.solde && c.solde.avance_reference, c.avance && c.avance.piece_caisse, fcSuiviLabel(f),
     ...c.lignes.map((l) => [l.identifiant, l.description, l.unite, l.prix_unitaire, l.quantite, l.infos])
   ]);
 }
 
 function fcBadge(f) {
+  if (f.statut === "REJETEE") return fcEl("span", { class: "fc-badge fc-badge--rejetee", text: "Rejetée" });
   return f.statut === "EMISE" ? fcEl("span", { class: "fc-badge fc-badge--emise", text: "Émise" }) : fcEl("span", { class: "fc-badge fc-badge--brouillon", text: "Brouillon" });
+}
+
+/* ───────── Suivi des factures émises (mêmes règles que lib/factures-suivi.ts) ───────── */
+
+function fcEvenements(id) {
+  return (FacturesState.suivi.evenements || []).filter((ev) => ev.facture_id === id);
+}
+
+/** État de paiement d'une facture émise suivie, ou null (brouillon, avoir, pro-forma). */
+function fcEtatSuivi(f) {
+  if (!FC_SUIVIES.includes(f.type) || (f.statut !== "EMISE" && f.statut !== "REJETEE")) return null;
+  let paye = 0;
+  let litige = false;
+  let relances = 0;
+  for (const ev of fcEvenements(f.id)) {
+    if (ev.type === "PAIEMENT") paye += ev.montant || 0;
+    else if (ev.type === "RELANCE") relances++;
+    else if (ev.type === "LITIGE") litige = true;
+    else if (ev.type === "FIN_LITIGE") litige = false;
+  }
+  paye = fcRound(paye);
+  const reste = fcRound(Math.max(0, f.totaux.net_a_payer - paye));
+  const etat = f.statut === "REJETEE" ? "rejetee" : reste <= 0 ? "payee" : paye > 0 ? "partielle" : "non_payee";
+  const echue = etat !== "rejetee" && etat !== "payee" && !!f.dateEcheance && f.dateEcheance < fcToday();
+  return { paye, reste, etat, litige, relances, echue };
+}
+
+const FC_ETATS = { non_payee: "Non payée", partielle: "Partiellement payée", payee: "Payée", rejetee: "Rejetée" };
+
+function fcSuiviLabel(f) {
+  const st = fcEtatSuivi(f);
+  if (!st) return "";
+  return [FC_ETATS[st.etat], st.echue ? "échue" : "", st.litige ? "en litige" : "", st.relances ? `${st.relances} relance(s)` : ""].filter(Boolean).join(", ");
+}
+
+function fcSuiviBadge(f) {
+  const st = fcEtatSuivi(f);
+  if (!st) return null;
+  const tone = st.etat === "payee" ? "emise" : st.etat === "rejetee" ? "rejetee" : st.echue ? "echue" : st.etat === "partielle" ? "partielle" : "brouillon";
+  return fcEl("span", { class: "fc-suivi-badges" }, [
+    fcEl("span", { class: `fc-badge fc-badge--${tone}`, text: st.echue ? `${FC_ETATS[st.etat]} · échue` : FC_ETATS[st.etat] }),
+    st.litige ? fcEl("span", { class: "fc-badge fc-badge--rejetee", text: "Litige" }) : null
+  ]);
 }
 
 function fcRenderList() {
@@ -1070,6 +1188,7 @@ function fcRenderList() {
       if (mine && fcCanEdit()) actions.push(btn("Supprimer", "bi-trash", () => fcDelete(f.id), { class: "btn-refresh fc-btn-sm rj-btn-danger" }));
     } else {
       actions.push(btn("PDF", "bi-file-earmark-pdf", () => generateFacturePdf(f, { final: true })));
+      if (FC_SUIVIES.includes(f.type)) actions.push(btn("Suivi", "bi-cash-coin", () => fcOpenSuivi(f.id)));
       if (fcCanEdit() && f.type === "Avance" && fcAvancesASolder().some((a) => a.id === f.id)) {
         actions.push(btn("Établir le solde", "bi-check2-square", () => {
           fcOpenEditor(fcNewEditor("Solde"));
@@ -1077,6 +1196,7 @@ function fcRenderList() {
         }));
       }
       if (fcCanEdit() && f.type !== "Avoir" && f.type !== "Proforma") {
+        // Facture émise ou rejetée : un avoir l'annule (en tout ou partie).
         actions.push(btn("Avoir", "bi-arrow-counterclockwise", () => {
           const e = fcNewEditor("Avoir", { avoir: { facture_initiale: f.reference, motif: "" } });
           e.lignes = [fcManualLine()];
@@ -1108,7 +1228,7 @@ function fcRenderList() {
     ]),
     fcEl("div", { class: "data-table-wrap data-table-wrap--scroll", id: "fc-list-box" }, fcEl("table", { class: "data-table" }, [
       fcEl("thead", {}, fcEl("tr", {}, [...cols.map((c) => fcEl("th", { class: c.num ? "cell-num" : null, text: c.label })), fcEl("th", {})])),
-      fcEl("tbody", {}, body.length ? body : fcEl("tr", {}, fcEl("td", { colspan: cols.length + 1, class: "rj-na-text", text: s.factures.length ? "Aucune facture ne correspond." : "Aucune facture établie dans le Monitor pour l'instant." })))
+      fcEl("tbody", {}, body.length ? body : fcEl("tr", {}, fcEl("td", { colspan: cols.length + 1, class: "rj-na-text", text: s.factures.length ? "Aucune facture ne correspond." : "Aucune facture pour l'instant." })))
     ]))
   ]);
 }
@@ -1121,6 +1241,197 @@ function fcRenderListOnly() {
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
   }
+}
+
+/* ───────── Affichage : suivi d'une facture émise ───────── */
+
+function fcNewSuiviForm(type = "PAIEMENT") {
+  return { type, date: fcToday(), montant: "", mode_paiement: "Virement", reference_paiement: "", commentaire: "", busy: false, confirmRejet: false };
+}
+
+function fcOpenSuivi(id) {
+  const s = FacturesState;
+  if (s.editor && s.editor.dirty && !window.confirm("Abandonner la facture en cours ?")) return;
+  s.editor = null;
+  s.suiviId = id;
+  s.suiviForm = fcNewSuiviForm();
+  renderFactures();
+  document.getElementById("fc-suivi")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function fcCloseSuivi() {
+  FacturesState.suiviId = null;
+  FacturesState.suiviForm = null;
+  renderFactures();
+}
+
+/** Points bloquants du formulaire de suivi (le serveur refait les contrôles). */
+function fcSuiviErrors(f, form, st) {
+  const err = [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) err.push("Indiquez la date.");
+  else if (form.date > fcToday()) err.push("La date ne peut pas être dans le futur.");
+  else if (f.contenu.emission && form.date < f.contenu.emission.date) err.push("La date est antérieure à l'émission de la facture.");
+  if (form.type === "PAIEMENT") {
+    const m = fcParse(form.montant);
+    if (m === null || m <= 0) err.push("Indiquez le montant payé.");
+    else if (m > st.reste) err.push(`Le paiement dépasse le reste à payer (${fcFmt(st.reste)} FCFA).`);
+    if (!form.mode_paiement) err.push("Indiquez le mode de paiement.");
+  }
+  if (form.type === "REJET" && !form.commentaire.trim()) err.push("Indiquez le motif du rejet.");
+  if (form.type === "REJET" && st.paye > 0) err.push("Des paiements sont enregistrés : la facture ne peut plus être rejetée (établissez un avoir).");
+  if (form.type === "LITIGE" && !form.commentaire.trim()) err.push("Indiquez l'objet du litige.");
+  return err;
+}
+
+async function fcSubmitSuivi(f) {
+  const s = FacturesState;
+  const form = s.suiviForm;
+  const st = fcEtatSuivi(f);
+  if (!form || form.busy || fcSuiviErrors(f, form, st).length) return;
+  if (form.type === "REJET" && !form.confirmRejet) {
+    form.confirmRejet = true;
+    renderFactures();
+    document.getElementById("btn-fc-rejet")?.focus();
+    return;
+  }
+  form.busy = true;
+  renderFactures();
+  try {
+    const body = {
+      type: form.type,
+      date: form.date,
+      montant: form.type === "PAIEMENT" ? fcParse(form.montant) : null,
+      mode_paiement: form.mode_paiement,
+      reference_paiement: form.reference_paiement,
+      commentaire: form.commentaire
+    };
+    const data = await fcApi("POST", `/${f.id}/suivi`, body);
+    s.suivi.evenements = [...(s.suivi.evenements || []), data.evenement];
+    notify(`${FC_EVENEMENTS[form.type]} enregistré(e) pour ${f.reference}.`, "success");
+    const wasRejet = form.type === "REJET";
+    s.suiviForm = fcNewSuiviForm(form.type === "LITIGE" ? "FIN_LITIGE" : "PAIEMENT");
+    if (wasRejet) {
+      // Statut REJETEE et lignes de nouveau facturables.
+      await loadFactures(true);
+      fcLoadResume();
+    }
+  } catch (err) {
+    fcError(err, "Enregistrement impossible.");
+    form.busy = false;
+    form.confirmRejet = false;
+  }
+  renderFactures();
+}
+
+async function fcDeleteEvent(f, ev) {
+  if (!window.confirm(`Supprimer « ${FC_EVENEMENTS[ev.type]} » du ${rapportFrDate(ev.date)} ?`)) return;
+  try {
+    await fcApi("DELETE", `/${f.id}/suivi?evenement=${ev.id}`);
+    FacturesState.suivi.evenements = FacturesState.suivi.evenements.filter((x) => x.id !== ev.id);
+    notify("Événement supprimé.", "success");
+  } catch (err) {
+    fcError(err, "Suppression impossible.");
+  }
+  renderFactures();
+}
+
+function fcRenderSuivi(f) {
+  const s = FacturesState;
+  const st = fcEtatSuivi(f);
+  const form = s.suiviForm || (s.suiviForm = fcNewSuiviForm());
+  const me = s.user ? s.user.login : "";
+  const evs = fcEvenements(f.id);
+  const ouvert = f.statut === "EMISE" && s.suivi.disponible && fcCanEdit();
+
+  const resume = fcEl("div", { class: "fc-suivi__resume" }, [
+    ["Net à payer", `${fcFmt(f.totaux.net_a_payer)} FCFA`],
+    ["Payé", `${fcFmt(st.paye)} FCFA`],
+    ["Reste à payer", st.etat === "rejetee" ? "—" : `${fcFmt(st.reste)} FCFA`],
+    ["Échéance", f.dateEcheance ? `${rapportFrDate(f.dateEcheance)}${st.echue ? " (dépassée)" : ""}` : "—"],
+    ["Relances", String(st.relances)]
+  ].map(([label, value]) => fcEl("div", { class: "fc-suivi__kpi" }, [fcEl("span", { class: "fc-suivi__kpi-label", text: label }), fcEl("strong", { text: value })])));
+
+  const table = fcEl("div", { class: "data-table-wrap" }, fcEl("table", { class: "data-table" }, [
+    fcEl("thead", {}, fcEl("tr", {}, ["Date", "Événement", "Montant", "Mode", "Référence", "Commentaire", "Saisi par", ""].map((h, i) => fcEl("th", { class: i === 2 ? "cell-num" : null, text: h })))),
+    fcEl("tbody", {}, evs.length
+      ? evs.map((ev) => fcEl("tr", {}, [
+          fcEl("td", { text: rapportFrDate(ev.date) }),
+          fcEl("td", { text: FC_EVENEMENTS[ev.type] || ev.type }),
+          fcEl("td", { class: "cell-num", text: ev.montant === null ? "" : fcFmt(ev.montant) }),
+          fcEl("td", { text: ev.mode_paiement }),
+          fcEl("td", { text: ev.reference_paiement }),
+          fcEl("td", { class: "fc-suivi__comment", text: ev.commentaire }),
+          fcEl("td", { text: `${ev.created_by}${ev.created_at ? `, ${fcWhen(ev.created_at)}` : ""}` }),
+          fcEl("td", {}, ev.created_by === me && ev.type !== "REJET" && f.statut === "EMISE" && fcCanEdit()
+            ? fcEl("button", { type: "button", class: "btn-refresh rj-btn-icon", title: "Supprimer cet événement", "aria-label": "Supprimer cet événement", onclick: () => fcDeleteEvent(f, ev) }, fcEl("i", { class: "bi bi-trash", "aria-hidden": "true" }))
+            : null)
+        ]))
+      : fcEl("tr", {}, fcEl("td", { colspan: 8, class: "rj-na-text", text: "Aucun événement enregistré." })))
+  ]));
+
+  let saisie = null;
+  if (!s.suivi.disponible) {
+    saisie = fcEl("div", { class: "rj-msg rj-msg--warning", text: "Le suivi des factures n'est pas encore activé : contactez l'administrateur." });
+  } else if (f.statut === "REJETEE") {
+    saisie = fcEl("p", { class: "rj-hint", text: "Facture rejetée par le client : son suivi est clos et ses lignes sont de nouveau facturables. Établissez un avoir si nécessaire." });
+  } else if (ouvert) {
+    const types = [["PAIEMENT", "Paiement"], ["RELANCE", "Relance"], st.litige ? ["FIN_LITIGE", "Fin du litige"] : ["LITIGE", "Litige"], ["REJET", "Rejet par le client"]];
+    if (!types.some(([t]) => t === form.type)) form.type = "PAIEMENT";
+    const set = (k) => (ev) => { form[k] = ev.target.value; form.confirmRejet = false; fcRenderSuiviMessages(f); };
+    const fields = [fcField("Date", fcEl("input", { type: "date", class: "rj-input rj-input--text", value: form.date, max: fcToday(), oninput: set("date") }))];
+    if (form.type === "PAIEMENT") {
+      fields.push(
+        fcField("Montant payé (FCFA)", fcEl("input", { type: "text", inputmode: "decimal", class: "rj-input rj-input--text", value: form.montant, placeholder: fcFmt(st.reste), oninput: set("montant") }), { hint: `Reste à payer : ${fcFmt(st.reste)} FCFA` }),
+        fcField("Mode de paiement", fcSelect(form.mode_paiement, FC_MODES_PAIEMENT.map((m) => [m, m]), (v) => { form.mode_paiement = v; fcRenderSuiviMessages(f); })),
+        fcField("Référence (chèque, virement, reçu…)", fcEl("input", { type: "text", class: "rj-input rj-input--text", value: form.reference_paiement, maxlength: 100, oninput: set("reference_paiement") }))
+      );
+    }
+    const commentLabel = form.type === "REJET" ? "Motif du rejet" : form.type === "LITIGE" ? "Objet du litige" : "Commentaire";
+    fields.push(fcField(commentLabel, fcEl("textarea", { class: "rj-input rj-textarea", rows: 2, maxlength: 1000, oninput: set("commentaire") }, form.commentaire), { wide: true }));
+    const confirm = form.type === "REJET" && form.confirmRejet
+      ? fcEl("div", { class: "rj-confirm", role: "alertdialog", "aria-labelledby": "fc-rejet-title" }, [
+          fcEl("div", { id: "fc-rejet-title", class: "rj-confirm__title", text: `Enregistrer le rejet de la facture ${f.reference} ?` }),
+          fcEl("p", { text: `La facture passera au statut « Rejetée » et son suivi sera clos.${FC_TYPE[f.type].lignes === "table" ? " Ses lignes redeviendront facturables." : ""} Ce rejet est définitif.` }),
+          fcEl("div", { class: "rj-confirm__actions" }, [
+            fcEl("button", { type: "button", class: "btn-refresh rj-btn-danger", id: "btn-fc-rejet", disabled: form.busy, onclick: () => fcSubmitSuivi(f) }, [fcEl("i", { class: form.busy ? "bi bi-arrow-repeat rj-spin" : "bi bi-x-octagon", "aria-hidden": "true" }), form.busy ? " Enregistrement…" : " Confirmer le rejet"]),
+            fcEl("button", { type: "button", class: "btn-refresh", disabled: form.busy, onclick: () => { form.confirmRejet = false; renderFactures(); } }, "Annuler")
+          ])
+        ])
+      : null;
+    saisie = fcSection("Nouvel événement", [
+      fcEl("div", { class: "fc-chips", role: "radiogroup", "aria-label": "Type d'événement" }, types.map(([t, label]) =>
+        fcEl("button", { type: "button", class: `fc-chip${form.type === t ? " active" : ""}`, role: "radio", "aria-checked": form.type === t ? "true" : "false", onclick: () => { form.type = t; form.confirmRejet = false; renderFactures(); } }, label)
+      )),
+      fcEl("div", { class: "fc-form" }, fields),
+      fcEl("div", { id: "fc-suivi-messages" }),
+      confirm,
+      confirm ? null : fcEl("div", { class: "fc-editor__actions" }, fcEl("button", { type: "button", class: `btn-refresh${form.type === "REJET" ? " rj-btn-danger" : ""}`, id: "btn-fc-suivi", onclick: () => fcSubmitSuivi(f) }, [fcEl("i", { class: form.busy ? "bi bi-arrow-repeat rj-spin" : "bi bi-plus-lg", "aria-hidden": "true" }), form.busy ? " Enregistrement…" : ` Enregistrer : ${FC_EVENEMENTS[form.type].toLowerCase()}`]))
+    ]);
+  }
+
+  return fcEl("div", { class: "fc-editor", id: "fc-suivi" }, [
+    fcEl("div", { class: "fc-editor__head" }, [
+      fcEl("div", {}, [
+        fcEl("div", { class: "panel__title", text: `Suivi de la facture ${f.reference}` }),
+        fcEl("div", { class: "panel__subtitle" }, [`${f.contenu.client.nom_affiche || f.client} · ${FC_TYPE[f.type].label} · `, fcSuiviBadge(f)])
+      ]),
+      fcEl("button", { type: "button", class: "btn-refresh", onclick: fcCloseSuivi }, [fcEl("i", { class: "bi bi-x-lg", "aria-hidden": "true" }), " Fermer"])
+    ]),
+    resume,
+    fcSection("Historique", [table]),
+    saisie
+  ]);
+}
+
+/** Messages et bouton du formulaire de suivi, sans redessiner (garde le focus). */
+function fcRenderSuiviMessages(f) {
+  const box = document.getElementById("fc-suivi-messages");
+  const form = FacturesState.suiviForm;
+  if (!box || !form) return;
+  const errors = fcSuiviErrors(f, form, fcEtatSuivi(f));
+  box.replaceChildren(...(errors.length ? [fcEl("div", { class: "rj-msg rj-msg--warning" }, fcEl("ul", {}, errors.map((m) => fcEl("li", { text: m }))))] : []));
+  const btn = document.getElementById("btn-fc-suivi");
+  if (btn) btn.disabled = form.busy || errors.length > 0;
 }
 
 /* ───────── Affichage : éditeur ───────── */
@@ -1177,22 +1488,21 @@ function fcRenderTypeClient(e) {
     class: "rj-input rj-input--text",
     list: listId,
     value: e.client.nom,
-    placeholder: e.client.prospect ? "Nom du prospect" : "Rechercher un client…",
+    placeholder: "Rechercher un client, ou saisir le nom d'un client divers…",
     "aria-label": "Client",
     onchange: (ev) => fcSetClient(ev.target.value.trim())
   });
   const datalist = fcEl("datalist", { id: listId }, FacturesState.refs.clients.map((c) => fcEl("option", { value: c.nom, text: c.code ? `${c.code}` : "" })));
-  const form = [fcField("Client", fcEl("div", {}, [clientInput, datalist]), { wide: true, hint: e.client.code ? `Code client : ${e.client.code}` : "" })];
-  if (e.type === "Proforma") {
-    form.push(fcEl("div", { class: "fc-field fc-field--wide" }, fcCheck("Nouveau prospect (absent de la table clients ; numéroté sur « Clients Divers »)", e.client.prospect, (v) => {
-      e.client.prospect = v;
-      fcMarkDirty();
-      renderFactures();
-    })));
+  const hint = e.client.prospect && e.client.nom
+    ? "Absent de la liste des clients : client divers, numéroté sur le compteur de « Clients Divers » (code DIV)"
+    : e.client.code ? `Code client : ${e.client.code}` : "";
+  const form = [fcField("Client", fcEl("div", {}, [clientInput, datalist]), { wide: true, hint })];
+  if (e.client.nom) {
+    form.push(fcField("Nom du client sur la facture", fcText(e.client, "nom_affiche", { maxlength: 150, placeholder: e.client.nom }), { wide: true, hint: "Laissez vide pour imprimer le nom ci-dessus. Le numéro de la facture ne change pas." }));
   }
   if (e.type === "Avoir") {
-    const refs = FacturesState.factures.filter((f) => f.statut === "EMISE" && f.type !== "Proforma" && f.type !== "Avoir" && (!e.client.nom || f.client === e.client.nom)).map((f) => f.reference);
-    form.push(fcField("Référence de la facture initiale", fcEl("div", {}, [fcText(e.avoir, "facture_initiale", { list: "fc-refs-list", maxlength: 30, placeholder: "ex. 004/26/GUI/-G" }), fcEl("datalist", { id: "fc-refs-list" }, refs.map((r) => fcEl("option", { value: r })))]), { hint: "Facture émise par le Monitor ou par FormSolution" }));
+    const refs = FacturesState.factures.filter((f) => (f.statut === "EMISE" || f.statut === "REJETEE") && f.type !== "Proforma" && f.type !== "Avoir" && (!e.client.nom || f.client === e.client.nom)).map((f) => f.reference);
+    form.push(fcField("Référence de la facture initiale", fcEl("div", {}, [fcText(e.avoir, "facture_initiale", { list: "fc-refs-list", maxlength: 30, placeholder: "ex. 004/26/GUI/-G" }), fcEl("datalist", { id: "fc-refs-list" }, refs.map((r) => fcEl("option", { value: r })))])));
     form.push(fcField("Motif de l'avoir", fcEl("textarea", { class: "rj-input rj-textarea", rows: 2, maxlength: 1000, oninput: (ev) => { e.avoir.motif = ev.target.value; fcMarkDirty(); fcRefreshComputed(); } }, e.avoir.motif), { wide: true }));
   }
   kids.push(fcEl("div", { class: "fc-form" }, form));
@@ -1202,81 +1512,176 @@ function fcRenderTypeClient(e) {
 function fcLineInputs(l, editable) {
   const unites = FacturesState.refs.unites;
   const dis = !editable || !l.selected;
-  const num = (key, label) => fcEl("input", { type: "text", inputmode: "decimal", class: "rj-input fc-num", value: l[key], disabled: dis, "aria-label": label, oninput: (ev) => { l[key] = ev.target.value; fcMarkDirty(); fcRefreshComputed(); } });
+  const num = (key, label, cls = "") => fcEl("input", { type: "text", inputmode: "decimal", class: `rj-input fc-num${cls}`, value: l[key] ?? "", disabled: dis, "aria-label": label, oninput: (ev) => { l[key] = ev.target.value; fcMarkDirty(); fcRefreshComputed(); } });
   return {
     description: fcEl("input", { type: "text", class: "rj-input rj-input--text fc-desc", value: l.description, maxlength: 500, disabled: dis, "aria-label": "Description", oninput: (ev) => { l.description = ev.target.value; fcMarkDirty(); fcRefreshComputed(); } }),
     unite: fcEl("input", { type: "text", class: "rj-input fc-unite", list: "fc-unites-list", value: l.unite, maxlength: 30, disabled: dis, "aria-label": "Unité", oninput: (ev) => { l.unite = ev.target.value; fcMarkDirty(); } }),
     pu: num("prix_unitaire", "Prix unitaire"),
     qte: num("quantite", "Quantité"),
+    poids: num("poids", "Poids", " fc-num--poids"),
     remise: fcEl("div", { class: "fc-remise" }, [
       fcSelect(l.remise_mode, [["aucune", "—"], ["pourcent", "%"], ["valeur", "Valeur"]], (v) => { l.remise_mode = v; fcMarkDirty(); renderFactures(); }, { disabled: dis, "aria-label": "Type de remise" }),
-      l.remise_mode !== "aucune" ? num("remise", "Remise") : null
+      l.remise_mode !== "aucune" ? num("remise", "Remise", " fc-num--remise") : null
     ]),
     tva: fcEl("input", { type: "checkbox", checked: l.tva, disabled: dis, "aria-label": "Soumise à la TVA", onchange: (ev) => { l.tva = ev.target.checked; fcMarkDirty(); fcRefreshComputed(); } }),
     unitesList: unites.length ? fcEl("datalist", { id: "fc-unites-list" }, unites.map((u) => fcEl("option", { value: u }))) : null
   };
 }
 
+/**
+ * Pourquoi une ligne de jtrucks_facture ne peut pas être cochée, ou "".
+ * Serveur : facture (ou brouillon) d'une autre facture sur la commande ou un
+ * de ses voyages. Écran : transport de l'autre source coché dans celle-ci.
+ */
+function fcBlocage(e, l) {
+  if (!l.identifiant || l.missing) return "";
+  if (l.bloqueePar) return l.bloqueePar;
+  const r = l.raw || {};
+  const cmd = r.numero_commande;
+  const src = r.source;
+  if (!cmd || !src || l.nature !== "transport") return "";
+  const other = e.lignes.some((x) => x !== l && x.selected && x.raw && x.nature === "transport" && x.raw.numero_commande === cmd && x.raw.source && x.raw.source !== src);
+  if (!other) return "";
+  return src === "Voyage" ? `le transport de la commande ${cmd} est coché dans cette facture` : `un voyage de la commande ${cmd} est coché dans cette facture`;
+}
+
+/** Applique TVA ou remise à toutes les lignes cochées. */
+function fcBulkApply(e, what) {
+  const sel = fcSelectedLines(e);
+  if (!sel.length) return;
+  if (what === "tva_oui" || what === "tva_non") sel.forEach((l) => { l.tva = what === "tva_oui"; });
+  if (what === "remise") {
+    const v = fcParse(e.bulk.remise);
+    if (e.bulk.remise_mode !== "aucune" && (v === null || v < 0 || (e.bulk.remise_mode === "pourcent" && v > 100))) {
+      notify("Remise invalide : indiquez un pourcentage (0 à 100) ou un montant.", "warning");
+      return;
+    }
+    sel.forEach((l) => {
+      l.remise_mode = e.bulk.remise_mode;
+      l.remise = e.bulk.remise_mode === "aucune" ? "" : String(v);
+    });
+  }
+  fcMarkDirty();
+  renderFactures();
+  notify(`${sel.length} ligne(s) modifiée(s).`, "success");
+}
+
+function fcRenderBulk(e) {
+  const n = fcSelectedLines(e).length;
+  if (!n) return null;
+  const b = e.bulk;
+  const btn = (label, icon, onclick) => fcEl("button", { type: "button", class: "btn-refresh fc-btn-sm", onclick }, [fcEl("i", { class: `bi ${icon}`, "aria-hidden": "true" }), ` ${label}`]);
+  return fcEl("div", { class: "fc-bulk", role: "group", "aria-label": "Modifier les lignes cochées" }, [
+    fcEl("span", { class: "fc-bulk__label", text: `${n} ligne(s) cochée(s) :` }),
+    btn("Avec TVA", "bi-check2-square", () => fcBulkApply(e, "tva_oui")),
+    btn("Sans TVA", "bi-square", () => fcBulkApply(e, "tva_non")),
+    fcEl("span", { class: "fc-bulk__sep", "aria-hidden": "true" }),
+    fcEl("span", { class: "fc-bulk__label", text: "Remise" }),
+    fcSelect(b.remise_mode, [["pourcent", "%"], ["valeur", "Valeur"], ["aucune", "Aucune"]], (v) => { b.remise_mode = v; renderFactures(); }, { "aria-label": "Type de remise à appliquer" }),
+    b.remise_mode !== "aucune" ? fcEl("input", { type: "text", inputmode: "decimal", class: "rj-input fc-num fc-num--remise", value: b.remise, "aria-label": "Remise à appliquer", oninput: (ev) => { b.remise = ev.target.value; } }) : null,
+    btn("Appliquer la remise", "bi-percent", () => fcBulkApply(e, "remise"))
+  ]);
+}
+
 function fcRenderLignes(e) {
   const kind = FC_TYPE[e.type].lignes;
   const editable = kind !== "avance";
   if (kind === "table") {
-    if (!e.client.nom) return fcSection("Lignes à facturer", [fcEl("p", { class: "rj-hint", text: "Choisissez le client ci-dessus ou dans ce tableau : ses lignes non facturées de jtrucks_facture s'afficheront ici." }), fcRenderResume(true)]);
+    if (!e.client.nom) return fcSection("Lignes à facturer", [fcEl("p", { class: "rj-hint", text: "Choisissez le client ci-dessus ou dans ce tableau : ses lignes à facturer s'afficheront ici." }), fcRenderResume(true)]);
     if (e.lignesLoading) return fcSection("Lignes à facturer", [fcEl("div", { class: "block-state" }, [fcEl("i", { class: "bi bi-arrow-repeat rj-spin", "aria-hidden": "true" }), " Lecture des lignes du client…"])]);
-    if (e.lignesError) return fcSection("Lignes à facturer", [fcEl("div", { class: "rj-msg rj-msg--error", text: e.lignesError }), fcEl("button", { type: "button", class: "btn-refresh", onclick: fcLoadLignes }, "Réessayer")]);
+    if (e.lignesError) return fcSection("Lignes à facturer", [fcErrorBox(e.lignesError, e.lignesErrorDetail), fcEl("button", { type: "button", class: "btn-refresh", onclick: fcLoadLignes }, "Réessayer")]);
   }
   // Colonnes : celles de jtrucks_facture n'existent pas pour des lignes saisies.
   const defs = kind === "saisie" ? FC_LIGNE_COLS.filter((c) => c.editable) : FC_LIGNE_COLS;
   const shown = new Set(fcShownCols("lignes", FC_LIGNE_COLS));
   const infoCols = defs.filter((c) => !c.editable && shown.has(c.key));
-  const has = (k) => shown.has(k);
+  const has = (k) => shown.has(k) && defs.some((c) => c.key === k);
+  const removable = kind === "saisie" || (kind === "table" && e.lignes.some((l) => !l.identifiant));
 
+  // Filtre transport / charges (lignes de jtrucks_facture ; les lignes saisies restent visibles).
+  const nature = kind === "table" ? e.lignesNature : "tout";
+  const byNature = nature === "tout" ? e.lignes : e.lignes.filter((l) => !l.identifiant || l.nature === nature);
   // Recherche sur tous les champs (saisis et lus dans jtrucks_facture).
   const q = e.lignesFiltre.trim();
-  const textOf = (l) => fcSearchText([l.identifiant, l.description, l.unite, fcParse(l.prix_unitaire), fcParse(l.quantite), fcMontants(l).ttc, l.raw || l.infos]);
-  const visible = q ? e.lignes.filter((l) => fcMatches(textOf(l), q)) : e.lignes;
+  const textOf = (l) => fcSearchText([l.identifiant, l.description, l.unite, fcParse(l.prix_unitaire), fcParse(l.quantite), fcParse(l.poids), fcMontants(l).ttc, l.raw || l.infos]);
+  const visible = q ? byNature.filter((l) => fcMatches(textOf(l), q)) : byNature;
   const hiddenSel = e.lignes.filter((l) => l.selected && !visible.includes(l)).length;
-  const allSel = kind === "table" && visible.length > 0 && visible.every((l) => l.selected || l.missing);
+  const cochables = visible.filter((l) => l.identifiant && !l.missing);
+  const allSel = kind === "table" && cochables.length > 0 && cochables.every((l) => l.selected || fcBlocage(e, l));
 
   const head = fcEl("tr", {}, [
-    kind === "table" ? fcEl("th", {}, fcEl("input", { type: "checkbox", checked: allSel, "aria-label": q ? "Cocher les lignes trouvées" : "Tout cocher", onchange: (ev) => { visible.forEach((l) => { if (!l.missing) l.selected = ev.target.checked; }); fcMarkDirty(); renderFactures(); } })) : fcEl("th", { text: "N°" }),
+    kind === "table"
+      ? fcEl("th", {}, fcEl("input", {
+          type: "checkbox",
+          checked: allSel,
+          "aria-label": q ? "Cocher les lignes trouvées" : "Tout cocher",
+          onchange: (ev) => {
+            // Une à une : une ligne bloquée par une ligne cochée juste avant reste décochée.
+            cochables.forEach((l) => {
+              if (!ev.target.checked) l.selected = false;
+              else if (!l.selected && !fcBlocage(e, l)) l.selected = true;
+            });
+            fcMarkDirty();
+            renderFactures();
+          }
+        }))
+      : fcEl("th", { text: "N°" }),
     ...infoCols.map((c) => fcEl("th", { class: c.num ? "cell-num" : null, text: c.label })),
     fcEl("th", { text: "Description" }),
+    has("poids") ? fcEl("th", { class: "cell-num", text: "Poids" }) : null,
     has("unite") ? fcEl("th", { text: "Unité" }) : null,
     fcEl("th", { class: "cell-num", text: "Prix unitaire" }),
     fcEl("th", { class: "cell-num", text: "Quantité" }),
     has("remise") ? fcEl("th", { text: "Remise" }) : null,
     has("tva") ? fcEl("th", { text: "TVA" }) : null,
     fcEl("th", { class: "cell-num", text: "Montant TTC" }),
-    kind === "saisie" ? fcEl("th", {}) : null
+    removable ? fcEl("th", {}) : null
   ]);
   const ncols = head.children.length;
   let datalist = null;
-  const rows = visible.map((l, i) => {
+  const rows = visible.map((l) => {
     const inp = fcLineInputs(l, editable);
     datalist = datalist || inp.unitesList;
     const m = fcMontants(l);
-    return fcEl("tr", { class: l.selected ? "fc-row--on" : "fc-row--off" }, [
-      kind === "table"
-        ? fcEl("td", {}, [
-            fcEl("input", { type: "checkbox", checked: l.selected, disabled: l.missing, "aria-label": `Facturer la ligne ${l.identifiant}`, onchange: (ev) => { l.selected = ev.target.checked; fcMarkDirty(); renderFactures(); } }),
-            l.missing ? fcEl("div", { class: "rj-msg-inline", text: "Absente de jtrucks_facture" }) : null
-          ])
-        : fcEl("td", { text: String(e.lignes.indexOf(l) + 1) }),
+    const bloque = fcBlocage(e, l);
+    const saisie = !l.identifiant;
+    let first;
+    if (kind !== "table") first = fcEl("td", { text: String(e.lignes.indexOf(l) + 1) });
+    else if (saisie) first = fcEl("td", {}, fcEl("span", { class: "fc-tag", title: "Ligne ajoutée dans cette facture (elle n'existe pas dans les lignes à facturer)", text: "Ajoutée" }));
+    else {
+      first = fcEl("td", {}, [
+        fcEl("input", { type: "checkbox", checked: l.selected, disabled: l.missing || (!!bloque && !l.selected), "aria-label": `Facturer la ligne ${l.identifiant}`, onchange: (ev) => { l.selected = ev.target.checked; fcMarkDirty(); renderFactures(); } }),
+        l.missing ? fcEl("div", { class: "rj-msg-inline", text: "Ligne retirée des lignes à facturer" }) : null
+      ]);
+    }
+    const descCell = fcEl("td", {}, [inp.description, bloque ? fcEl("div", { class: "fc-hint-inline", text: `Bloquée : ${bloque}` }) : null]);
+    return fcEl("tr", { class: `${l.selected ? "fc-row--on" : "fc-row--off"}${bloque && !l.selected ? " fc-row--bloquee" : ""}` }, [
+      first,
       ...infoCols.map((c) => fcEl("td", { class: c.num ? "cell-num" : "fc-info", text: c.get(l) ?? "" })),
-      fcEl("td", {}, inp.description),
+      descCell,
+      has("poids") ? fcEl("td", { class: "cell-num" }, inp.poids) : null,
       has("unite") ? fcEl("td", {}, inp.unite) : null,
       fcEl("td", { class: "cell-num" }, inp.pu),
       fcEl("td", { class: "cell-num" }, inp.qte),
       has("remise") ? fcEl("td", {}, inp.remise) : null,
       has("tva") ? fcEl("td", { class: "fc-center" }, inp.tva) : null,
       fcEl("td", { class: "cell-num rj-total", "data-fc-ligne": String(e.lignes.indexOf(l)), text: l.selected ? fcFmt(m.ttc) : "" }),
-      kind === "saisie"
-        ? fcEl("td", {}, fcEl("button", { type: "button", class: "btn-refresh rj-btn-icon", title: "Retirer la ligne", "aria-label": "Retirer la ligne", disabled: e.lignes.length <= 1, onclick: () => { e.lignes.splice(e.lignes.indexOf(l), 1); fcMarkDirty(); renderFactures(); } }, fcEl("i", { class: "bi bi-x-lg", "aria-hidden": "true" })))
+      removable
+        ? fcEl("td", {}, saisie && editable
+            ? fcEl("button", { type: "button", class: "btn-refresh rj-btn-icon", title: "Retirer la ligne", "aria-label": "Retirer la ligne", disabled: kind === "saisie" && e.lignes.length <= 1, onclick: () => { e.lignes.splice(e.lignes.indexOf(l), 1); fcMarkDirty(); renderFactures(); } }, fcEl("i", { class: "bi bi-x-lg", "aria-hidden": "true" }))
+            : null)
         : null
     ]);
   });
+
+  const count = (n) => (n === "tout" ? e.lignes.filter((l) => l.identifiant).length : e.lignes.filter((l) => l.identifiant && l.nature === n).length);
+  const natures = kind === "table"
+    ? fcEl("div", { class: "fc-chips fc-chips--sm", role: "radiogroup", "aria-label": "Lignes affichées" }, FC_NATURES.map(([id, label]) =>
+        fcEl("button", { type: "button", class: `fc-chip${nature === id ? " active" : ""}`, role: "radio", "aria-checked": nature === id ? "true" : "false", onclick: () => { e.lignesNature = id; renderFactures(); } }, `${label} (${count(id)})`)
+      ))
+    : null;
   const toolbar = fcEl("div", { class: "fc-toolbar" }, [
+    natures,
     e.lignes.length > 1 || q
       ? fcEl("div", { class: "list-search fc-search" }, [fcEl("i", { class: "bi bi-search" }), fcEl("input", {
           type: "search",
@@ -1293,15 +1698,17 @@ function fcRenderLignes(e) {
     fcColumnPicker("lignes", defs)
   ]);
   const nSel = fcSelectedLines(e).length;
+  const addBtn = editable ? fcEl("button", { type: "button", class: "btn-refresh fc-btn-sm", onclick: () => { e.lignes.push(fcManualLine()); fcMarkDirty(); renderFactures(); } }, [fcEl("i", { class: "bi bi-plus-lg", "aria-hidden": "true" }), " Ajouter une ligne"]) : null;
   const extra = kind === "table"
-    ? fcEl("span", { class: "rj-hint", text: `${nSel} ligne(s) cochée(s) sur ${e.lignes.length}${q ? ` · ${visible.length} trouvée(s)` : ""}${hiddenSel ? ` · ${hiddenSel} cochée(s) hors recherche` : ""}` })
+    ? fcEl("span", { class: "fc-inline" }, [fcEl("span", { class: "rj-hint", text: `${nSel} ligne(s) sur la facture${q || nature !== "tout" ? ` · ${visible.length} affichée(s)` : ""}${hiddenSel ? ` · ${hiddenSel} cochée(s) hors filtre` : ""}` }), addBtn])
     : kind === "saisie"
-      ? fcEl("button", { type: "button", class: "btn-refresh", onclick: () => { e.lignes.push(fcManualLine()); fcMarkDirty(); renderFactures(); } }, [fcEl("i", { class: "bi bi-plus-lg", "aria-hidden": "true" }), " Ajouter une ligne"])
+      ? addBtn
       : null;
   const title = kind === "avance" ? "Lignes de l'avance (reprises telles quelles)" : kind === "table" ? "Lignes à facturer" : "Lignes";
-  const empty = q ? "Aucune ligne ne correspond à la recherche." : kind === "table" ? "Aucune ligne à facturer pour ce client dans jtrucks_facture." : "Aucune ligne.";
+  const empty = q || nature !== "tout" ? "Aucune ligne ne correspond au filtre." : kind === "table" ? "Aucune ligne à facturer pour ce client : ajoutez-en une au besoin." : "Aucune ligne.";
   return fcSection(title, [
     toolbar,
+    editable ? fcRenderBulk(e) : null,
     fcEl("div", { class: "data-table-wrap data-table-wrap--scroll fc-lines" }, fcEl("table", { class: "data-table rj-grid fc-lines__table" }, [
       fcEl("thead", {}, head),
       fcEl("tbody", {}, rows.length ? rows : fcEl("tr", {}, fcEl("td", { colspan: ncols, class: "rj-na-text", text: empty })))
@@ -1318,7 +1725,7 @@ function fcRenderInfos(e) {
   const coord = (label, key, max) => fcField(label, fcText(c, key, { maxlength: max, disabled: locked }));
   return fcSection("Informations de la facture", [
     fcEl("div", { class: "fc-form" }, [
-      fcField("Intitulé (objet)", fcText(i, "intitule", { maxlength: 300, placeholder: "ex. Transport de conteneurs Douala – Yaoundé" }), { wide: true }),
+      fcField("Intitulé (objet)", fcEl("textarea", { class: "rj-input rj-textarea fc-intitule", rows: 2, maxlength: 300, placeholder: "ex. Transport de conteneurs Douala – Yaoundé", "aria-label": "Intitulé", oninput: (ev) => { i.intitule = ev.target.value; fcMarkDirty(); fcRefreshComputed(); } }, i.intitule), { wide: true, hint: "Deux lignes ; imprimé sur la facture tel que saisi." }),
       fcField("Marquage", fcText(i, "marquage", { maxlength: 3, placeholder: "ex. A" }), { hint: "Ajouté au numéro (facture ajustée)" }),
       fcField("Bon de commande client", fcText(i, "bc_client", { maxlength: 50 })),
       fcField("Dossier client", fcText(i, "dossier_client", { maxlength: 50 })),
@@ -1360,7 +1767,7 @@ function fcRenderAvance(e) {
             fcEl("input", { type: "text", class: "rj-input rj-input--text", value: a.piece_caisse, maxlength: 50, oninput: (ev) => { a.piece_caisse = ev.target.value; a.check = null; fcMarkDirty(); fcRefreshComputed(); } }),
             fcEl("button", { type: "button", class: "btn-refresh", onclick: fcCheckPiece }, "Vérifier"),
             check
-          ]), { wide: true, hint: "Contrôlé dans jtrucks_caisse : versement exécuté (obligatoire à l'émission)" })
+          ]), { wide: true, hint: "Contrôlé dans la caisse : versement exécuté (obligatoire à l'émission)" })
         : null
     ])
   ]);
@@ -1369,12 +1776,10 @@ function fcRenderAvance(e) {
 function fcRenderPerso(e) {
   const p = e.perso;
   const group = (title, list, obj) => fcEl("fieldset", { class: "fc-perso" }, [fcEl("legend", { text: title }), ...list.map(([k, label]) => fcCheck(label, !!obj[k], (v) => { obj[k] = v; fcMarkDirty(); }))]);
-  const cols = fcEl("fieldset", { class: "fc-perso" }, [
+  const cols = fcEl("fieldset", { class: "fc-perso fc-perso--cols" }, [
     fcEl("legend", { text: "Colonnes du tableau" }),
-    ...FC_COLONNES.map(([k, label]) => fcCheck(label, p.colonnes.includes(k), (v) => {
-      p.colonnes = FC_COLONNES.map((c) => c[0]).filter((x) => (x === k ? v : p.colonnes.includes(x)));
-      fcMarkDirty();
-    }, { disabled: p.affichage === "une_ligne" && !FC_COLONNES_UNE_LIGNE.includes(k) }))
+    fcEl("p", { class: "fc-field__hint", text: "Glissez les colonnes (ou utilisez les flèches) pour fixer leur ordre sur le PDF." }),
+    fcRenderColOrder(p)
   ]);
   return fcEl("details", { class: "fc-details" }, [
     fcEl("summary", { text: "Personnalisation du PDF (mentions, totaux, colonnes)" }),
@@ -1384,6 +1789,67 @@ function fcRenderPerso(e) {
     ]),
     fcEl("div", { class: "fc-perso-grid" }, [group("En-tête", FC_ENTETE, p.entete), group("Totaux", FC_TOTAUX, p.totaux), cols])
   ]);
+}
+
+/** Colonnes du PDF : cochées dans l'ordre de p.colonnes, puis les autres ; glisser-déposer ou flèches. */
+function fcRenderColOrder(p) {
+  const keys = FC_COLONNES.map((c) => c[0]);
+  const order = [...p.colonnes.filter((k) => keys.includes(k)), ...keys.filter((k) => !p.colonnes.includes(k))];
+  const label = (k) => FC_COLONNES.find((c) => c[0] === k)[1];
+  const apply = (next) => {
+    // Seules les colonnes cochées comptent ; l'ordre affiché devient l'ordre du PDF.
+    p.colonnes = next.filter((k) => p.colonnes.includes(k));
+    fcMarkDirty();
+    renderFactures();
+  };
+  const move = (k, to) => {
+    const next = order.filter((x) => x !== k);
+    next.splice(Math.max(0, Math.min(next.length, to)), 0, k);
+    apply(next);
+  };
+  let dragged = null;
+  return fcEl("ol", { class: "fc-colorder" }, order.map((k, idx) => {
+    const on = p.colonnes.includes(k);
+    const disabled = p.affichage === "une_ligne" && !FC_COLONNES_UNE_LIGNE.includes(k);
+    return fcEl("li", {
+      class: `fc-colorder__item${on ? "" : " fc-colorder__item--off"}`,
+      draggable: "true",
+      "data-key": k,
+      ondragstart: (ev) => {
+        dragged = k;
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", k);
+        ev.currentTarget.classList.add("is-dragging");
+      },
+      ondragend: (ev) => ev.currentTarget.classList.remove("is-dragging"),
+      ondragover: (ev) => {
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "move";
+        ev.currentTarget.classList.add("is-over");
+      },
+      ondragleave: (ev) => ev.currentTarget.classList.remove("is-over"),
+      ondrop: (ev) => {
+        ev.preventDefault();
+        const from = dragged || ev.dataTransfer.getData("text/plain");
+        dragged = null;
+        if (from && from !== k) move(from, order.filter((x) => x !== from).indexOf(k));
+      }
+    }, [
+      fcEl("i", { class: "bi bi-grip-vertical fc-colorder__grip", "aria-hidden": "true" }),
+      fcEl("label", { class: "fc-check" }, [
+        fcEl("input", { type: "checkbox", checked: on, disabled, onchange: (ev) => {
+          p.colonnes = order.filter((x) => (x === k ? ev.target.checked : p.colonnes.includes(x)));
+          fcMarkDirty();
+          renderFactures();
+        } }),
+        ` ${label(k)}`
+      ]),
+      fcEl("span", { class: "fc-colorder__btns" }, [
+        fcEl("button", { type: "button", class: "btn-link", title: "Monter", "aria-label": `Monter ${label(k)}`, disabled: idx === 0, onclick: () => move(k, idx - 1) }, fcEl("i", { class: "bi bi-arrow-up", "aria-hidden": "true" })),
+        fcEl("button", { type: "button", class: "btn-link", title: "Descendre", "aria-label": `Descendre ${label(k)}`, disabled: idx === order.length - 1, onclick: () => move(k, idx + 1) }, fcEl("i", { class: "bi bi-arrow-down", "aria-hidden": "true" }))
+      ])
+    ]);
+  }));
 }
 
 function fcRenderTotaux(e) {
@@ -1436,10 +1902,11 @@ function fcRefreshComputed() {
 function fcRenderConfirm(e) {
   if (!e.confirming) return null;
   const f = fcEditorAsFacture(e);
-  const what = FC_TYPE[e.type].lignes === "table" ? ` Les ${f.contenu.lignes.length} ligne(s) seront marquées facturées dans jtrucks_facture.` : "";
+  const nTable = f.contenu.lignes.filter((l) => l.identifiant).length;
+  const what = FC_TYPE[e.type].lignes === "table" && nTable ? ` Les ${nTable} ligne(s) à facturer seront marquées facturées.` : "";
   return fcEl("div", { class: "rj-confirm", role: "alertdialog", "aria-labelledby": "fc-confirm-title" }, [
     fcEl("div", { id: "fc-confirm-title", class: "rj-confirm__title", text: `Émettre la ${FC_TYPE[e.type].titre.toLowerCase()} de ${e.client.nom} (${fcFmt(f.totaux.net_a_payer)} FCFA à payer) ?` }),
-    fcEl("p", { text: `Un numéro définitif lui sera attribué (compteur du client dans FormSolution).${what} Une facture émise ne se modifie plus et ne se supprime plus depuis le Monitor : une erreur se corrige par un avoir. Le PDF final sera téléchargé.` }),
+    fcEl("p", { text: `Un numéro définitif lui sera attribué.${what} Une facture émise ne se modifie plus et ne se supprime plus : une erreur se corrige par un avoir. Le PDF final sera téléchargé.` }),
     fcEl("div", { class: "rj-confirm__actions" }, [
       fcEl("button", { type: "button", class: "btn-refresh rj-btn-danger", id: "btn-fc-confirmer", disabled: e.emitting, onclick: fcConfirmEmission }, [fcEl("i", { class: e.emitting ? "bi bi-arrow-repeat rj-spin" : "bi bi-send-check", "aria-hidden": "true" }), e.emitting ? " Émission en cours…" : " Confirmer l'émission"]),
       fcEl("button", { type: "button", class: "btn-refresh", disabled: e.emitting, onclick: () => { e.confirming = false; renderFactures(); } }, "Annuler")
@@ -1506,11 +1973,15 @@ function fcRenderNow() {
     const parts = [];
     if (s.loaded) {
       const b = s.factures.filter((f) => f.statut === "BROUILLON").length;
-      parts.push(`${s.factures.length - b} émise(s), ${b} brouillon(s)`);
+      const r = s.factures.filter((f) => f.statut === "REJETEE").length;
+      parts.push(`${s.factures.length - b - r} émise(s), ${b} brouillon(s)`);
     }
-    if (s.source) parts.push(`Tables : ${s.source}`);
-    if (s.loaded && !fcCanEdit()) parts.push("lecture seule (droit STUDIO_DATASOURCE_EDIT requis pour établir une facture)");
-    info.textContent = parts.join(" · ") || "Brouillons et factures émises depuis le Monitor";
+    if (s.loaded) {
+      const r = s.factures.filter((f) => f.statut === "REJETEE").length;
+      if (r) parts.push(`${r} rejetée(s)`);
+    }
+    if (s.loaded && !fcCanEdit()) parts.push("lecture seule : vous n'avez pas le droit d'établir des factures");
+    info.textContent = parts.join(" · ") || "Brouillons et factures émises";
   }
   const nouveau = document.getElementById("btn-fc-nouvelle");
   if (nouveau) nouveau.hidden = !s.loaded || !fcCanEdit();
@@ -1520,7 +1991,7 @@ function fcRenderNow() {
     return;
   }
   if (s.error && !s.loaded) {
-    box.replaceChildren(fcEl("div", { class: "block-state" }, [fcEl("p", { text: s.error }), fcEl("button", { type: "button", class: "btn-refresh", onclick: () => loadFactures(true) }, [fcEl("i", { class: "bi bi-arrow-clockwise", "aria-hidden": "true" }), " Réessayer"])]));
+    box.replaceChildren(fcEl("div", { class: "block-state" }, [fcErrorBox(s.error, s.errorDetail), fcEl("button", { type: "button", class: "btn-refresh", onclick: () => loadFactures(true) }, [fcEl("i", { class: "bi bi-arrow-clockwise", "aria-hidden": "true" }), " Réessayer"])]));
     return;
   }
   // Garde la position de défilement du tableau des lignes pendant les redessins.
@@ -1528,15 +1999,16 @@ function fcRenderNow() {
   const scrollTop = scroller ? scroller.scrollTop : 0;
   // replaceChildren écrirait « null » : les blocs absents sont retirés.
   box.replaceChildren(...[
-    s.error ? fcEl("div", { class: "rj-msg rj-msg--error", text: s.error }) : null,
-    s.editor ? fcRenderEditor(s.editor) : fcRenderResume(false),
-    fcEl("div", { class: "rj-section__head fc-list-head" }, fcEl("span", { class: "rj-section__title", text: "Factures du Monitor" })),
+    s.error ? fcErrorBox(s.error, s.errorDetail) : null,
+    s.editor ? fcRenderEditor(s.editor) : s.suiviId && fcFacture(s.suiviId) ? fcRenderSuivi(fcFacture(s.suiviId)) : fcRenderResume(false),
+    fcEl("div", { class: "rj-section__head fc-list-head" }, fcEl("span", { class: "rj-section__title", text: "Factures" })),
     fcEl("div", { id: "fc-list" }, fcRenderList())
   ].filter(Boolean));
   const sc = box.querySelector(".fc-lines");
   if (sc) sc.scrollTop = scrollTop;
   box.querySelectorAll(".fc-colpick[open]").forEach(fcPlacePicker);
   if (s.editor) fcRenderMessages(s.editor);
+  else if (s.suiviId && fcFacture(s.suiviId)) fcRenderSuiviMessages(fcFacture(s.suiviId));
 }
 
 /* ───────── PDF (papier à en-tête, charte du rapport journalier) ───────── */
@@ -1555,10 +2027,12 @@ const FC_PDF = {
 };
 
 /**
- * Facture A4 sur le papier à en-tête : titre et numéro, cadres « Facture » et
+ * Facture A4 portrait sur le papier à en-tête : titre (« APERÇU FACTURE »
+ * pour un brouillon, « FACTURE » sinon) et numéro, cadres « Facture » et
  * « Client » (mentions choisies), objet, tableau des lignes (colonnes
- * choisies, ou une seule ligne globale), totaux, montant en lettres, avance /
- * solde / avoir, règlement, signature. Brouillon : bandeau « APERÇU ».
+ * choisies, dans l'ordre choisi, ou une seule ligne globale), totaux,
+ * montant en lettres, avance / solde / avoir, règlement et délai de
+ * paiement, signature ; « Page n / N » en bas de chaque page.
  */
 async function generateFacturePdf(f, { final = false } = {}) {
   if (!(await ensurePdfLibs())) return;
@@ -1573,10 +2047,13 @@ async function generateFacturePdf(f, { final = false } = {}) {
 
   const lignes = c.lignes;
   const montants = lignes.map((l) => fcMontants(l));
-  let cols = FC_COLONNES.filter((col) => p.colonnes.includes(col[0]));
+  // Ordre des colonnes = ordre choisi dans la personnalisation (glisser-déposer).
+  let cols = p.colonnes.map((k) => FC_COLONNES.find((col) => col[0] === k)).filter(Boolean);
   if (p.affichage === "une_ligne") cols = cols.filter((col) => FC_COLONNES_UNE_LIGNE.includes(col[0]));
   if (!cols.some((col) => col[0] === "description")) cols.unshift(FC_COLONNES.find((col) => col[0] === "description"));
-  const orientation = cols.length > 9 ? "landscape" : "portrait";
+  // Toujours en portrait : beaucoup de colonnes → police plus petite.
+  const orientation = "portrait";
+  const fontSize = cols.length > 12 ? 6.2 : cols.length > 9 ? 7 : 8;
   const doc = new jsPDF({ orientation, unit: "pt", format: "a4" });
   const margins = await applyPdfPageTemplate(doc, orientation);
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -1601,26 +2078,15 @@ async function generateFacturePdf(f, { final = false } = {}) {
   doc.setFont("helvetica", "bold");
   doc.setFontSize(17);
   doc.setTextColor(...C.navy);
-  doc.text(tx(FC_TYPE[f.type].titre.toUpperCase()), pageWidth / 2, y, { align: "center" });
+  const apercu = !final || f.statut === "BROUILLON";
+  doc.text(apercu ? "APERÇU FACTURE" : "FACTURE", pageWidth / 2, y, { align: "center" });
   doc.setFillColor(...C.yellow);
   doc.rect(pageWidth / 2 - 22, y + 8, 44, 2.2, "F");
   y += 24;
   doc.setFontSize(10.5);
   doc.setTextColor(...C.ink);
   doc.text(tx(numero ? `N° ${numero}` : `Brouillon n° ${f.id || "—"} (numéro attribué à l'émission)`), pageWidth / 2, y, { align: "center" });
-  y += 6;
-  if (!final || f.statut !== "EMISE") {
-    const label = "APERÇU — FACTURE NON ÉMISE";
-    doc.setFontSize(7);
-    const w = doc.getTextWidth(label) + 16;
-    doc.setDrawColor(...C.red);
-    doc.setLineWidth(0.7);
-    doc.roundedRect(pageWidth / 2 - w / 2, y + 2, w, 12, 6, 6, "S");
-    doc.setTextColor(...C.red);
-    doc.text(label, pageWidth / 2, y + 10.3, { align: "center" });
-    y += 16;
-  }
-  y += 8;
+  y += 14;
 
   // Cadres « Facture » et « Client »
   const info = [];
@@ -1645,7 +2111,7 @@ async function generateFacturePdf(f, { final = false } = {}) {
   const addC = (key, label, value) => {
     if (E[key] && value) cli.push([label, String(value)]);
   };
-  addC("nom_client", "", c.client.nom);
+  addC("nom_client", "", c.client.nom_affiche || c.client.nom);
   addC("niu", "NIU", c.client.niu);
   addC("rccm", "RCCM", c.client.rc);
   addC("adresse", "Adresse", [c.client.adresse, c.client.bp ? `BP ${c.client.bp}` : "", c.client.ville].filter(Boolean).join(", "));
@@ -1714,7 +2180,8 @@ async function generateFacturePdf(f, { final = false } = {}) {
     doc.text("Objet :", left, y + 8);
     doc.setFont("helvetica", "normal");
     doc.setTextColor(...C.ink);
-    const lines = doc.splitTextToSize(tx(c.infos.intitule), usable - 44);
+    // Tel que saisi : les retours à la ligne de l'intitulé sont gardés.
+    const lines = String(c.infos.intitule).split(/\r?\n/).flatMap((part) => doc.splitTextToSize(tx(part), usable - 44));
     doc.text(lines, left + 40, y + 8);
     y += lines.length * 11 + 8;
   }
@@ -1743,10 +2210,10 @@ async function generateFacturePdf(f, { final = false } = {}) {
     body: body.map((r) => r.map((v) => tx(v))),
     tableWidth: usable,
     margin: { left: margins.left, right: margins.right, top: margins.top, bottom: margins.bottom },
-    styles: { font: "helvetica", fontSize: cols.length > 9 ? 7.2 : 8, textColor: C.ink, cellPadding: { top: 3.4, bottom: 3.4, left: 4, right: 4 }, lineColor: C.rule, lineWidth: { bottom: 0.5 }, valign: "middle", overflow: "linebreak" },
-    headStyles: { fillColor: C.navy, textColor: 255, fontStyle: "bold", fontSize: cols.length > 9 ? 6.8 : 7.4, lineWidth: 0 },
+    styles: { font: "helvetica", fontSize, textColor: C.ink, cellPadding: { top: 3.4, bottom: 3.4, left: 4, right: 4 }, lineColor: C.rule, lineWidth: { bottom: 0.5 }, valign: "middle", overflow: "linebreak" },
+    headStyles: { fillColor: C.navy, textColor: 255, fontStyle: "bold", fontSize: fontSize - 0.6, lineWidth: 0 },
     alternateRowStyles: { fillColor: C.zebra },
-    columnStyles: descIdx >= 0 ? { [descIdx]: { cellWidth: "auto", minCellWidth: 110 } } : {},
+    columnStyles: descIdx >= 0 ? { [descIdx]: { cellWidth: "auto", minCellWidth: cols.length > 9 ? 80 : 110 } } : {},
     didParseCell: (d) => {
       if (numericIdx.includes(d.column.index)) d.cell.styles.halign = "right";
     }
@@ -1819,7 +2286,13 @@ async function generateFacturePdf(f, { final = false } = {}) {
     para("Avance", v);
   }
   if (f.type === "Avoir" && c.avoir) para("Motif de l'avoir", c.avoir.motif);
-  const reglement = [c.infos.mode_paiement ? `Mode de paiement : ${c.infos.mode_paiement}` : "", c.infos.banque ? `Banque : ${c.infos.banque}` : "", c.infos.rib ? `RIB : ${c.infos.rib}` : ""].filter(Boolean).join("\n");
+  const delai = Number(c.infos.delai_paiement) || 0;
+  const reglement = [
+    f.type !== "Proforma" ? `Délai de paiement : ${delai ? `${delai} jour${delai > 1 ? "s" : ""}` : "à réception"} (échéance le ${rapportFrDate(echeance)})` : "",
+    c.infos.mode_paiement ? `Mode de paiement : ${c.infos.mode_paiement}` : "",
+    c.infos.banque ? `Banque : ${c.infos.banque}` : "",
+    c.infos.rib ? `RIB : ${c.infos.rib}` : ""
+  ].filter(Boolean).join("\n");
   if (f.type !== "Avoir") para("Règlement", reglement);
   y = Math.max(ly, ty) + 10;
 
@@ -1841,8 +2314,18 @@ async function generateFacturePdf(f, { final = false } = {}) {
   doc.setLineWidth(0.8);
   doc.roundedRect(right - sw, y + 15, sw, 46, 4, 4, "S");
 
+  // Numéro de page sur chaque page (même place que les autres exports PDF).
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(140);
+    doc.text(`Page ${i} / ${totalPages}`, right, pageHeight - margins.bottom + 30, { align: "right" });
+  }
+
   const safe = (numero || `brouillon-${f.id || "nouveau"}`).replace(/[^\w-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
-  doc.save(`facture_${safe}${final && f.statut === "EMISE" ? "" : "_apercu"}.pdf`);
+  doc.save(`facture_${safe}${final && f.statut !== "BROUILLON" ? "" : "_apercu"}.pdf`);
 }
 
 /* ───────── Initialisation ───────── */

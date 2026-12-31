@@ -39,7 +39,7 @@ import {
   type DataSession,
   type Row,
 } from "./formsolution-data";
-import { json } from "./http";
+import { errorJson, json } from "./http";
 
 export const SET_VALUE_TASK = "set_value_parametrable";
 export const JOURNAL_TABLE = "jtrucks_modifications_dossiers";
@@ -62,14 +62,14 @@ export class ApplyError extends Error {
 }
 
 export function dossierFailure(err: unknown): Response {
-  if (err instanceof InvalidChange) return json({ error: "invalid", message: err.message }, 400);
-  if (err instanceof DossierNotFound) return json({ error: "not_found", message: err.message }, 404);
-  if (err instanceof DossierLocked) return json({ error: "locked", message: err.message }, 409);
-  if (err instanceof DossierConflict) return json({ error: "conflict", message: err.message }, 409);
-  if (err instanceof ApplyError) return json({ error: "apply_failed", message: err.message, resultats: err.resultats, restored: err.restored }, 502);
-  if (err instanceof DataSessionExpired) return json({ error: "unauthorized", message: err.message }, 401);
-  if (err instanceof DataForbidden) return json({ error: "forbidden", message: err.message }, 403);
-  if (err instanceof DataUpstreamError) return json({ error: "upstream", message: err.message }, err.status);
+  if (err instanceof InvalidChange) return errorJson("invalid", err.message, 400);
+  if (err instanceof DossierNotFound) return errorJson("not_found", err.message, 404);
+  if (err instanceof DossierLocked) return errorJson("locked", err.message, 409);
+  if (err instanceof DossierConflict) return errorJson("conflict", err.message, 409);
+  if (err instanceof ApplyError) return errorJson("apply_failed", err.message, 502, { resultats: err.resultats, restored: err.restored });
+  if (err instanceof DataSessionExpired) return errorJson("unauthorized", err.message, 401);
+  if (err instanceof DataForbidden) return errorJson("forbidden", err.message, 403);
+  if (err instanceof DataUpstreamError) return errorJson("upstream", err.message, err.status);
   console.error("[dossiers]", err);
   return json({ error: "server_error", message: "Erreur inattendue." }, 500);
 }

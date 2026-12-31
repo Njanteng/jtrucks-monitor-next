@@ -142,6 +142,36 @@ classeur de l'analyste n'était qu'un exemple.
     lignes passent par `updateRows` : suppression ciblée puis insertion,
     ancienne version remise en cas d'échec.
   - Pas de QR code sur le PDF (le module en avait un).
+  - **Notes de tests du 31/12/2026** (branche `notes-de-tests`) :
+    - Charges = lignes dont l'identifiant finit par `-DECARG<n>` ; le reste
+      est du transport. Filtre Tout / Transport / Charges au-dessus des lignes.
+    - Commande ⇄ voyages : le transport d'une commande et celui de ses
+      voyages (même `numero_commande`, `source` Commande / Voyage) s'excluent
+      dans les deux sens ; les lignes bloquées sont grisées avec la facture
+      qui les bloque (`lignesBloquees`, contrôlé aussi à l'enregistrement).
+    - Lignes ajoutées à la main dans une Globale ou une Avance, poids
+      modifiable, nom du client affiché (`nom_affiche`) : dans la facture
+      seulement, jamais dans `jtrucks_facture`.
+    - Client absent de la liste des clients : client divers (tous les types),
+      numéroté sur la ligne « Clients Divers » (code `DIV`) de
+      `jtrucks_clients`, qui doit exister.
+    - Suivi des factures émises (Globale, Avance, Solde) dans
+      `jtrucks_factures_suivi` (id INTEGER PK, facture_id INTEGER, reference
+      STRING(30), type STRING(20), date_evenement DATE, montant DOUBLE,
+      mode_paiement STRING(30), reference_paiement STRING(100), commentaire
+      STRING(1000), created_by STRING(100), created_at DATETIME) : paiements,
+      relances, litige / fin de litige, rejet. Le rejet passe la facture au
+      statut `REJETEE` et libère ses lignes ; il est refusé s'il y a des
+      paiements. Table absente : le suivi est indiqué « pas encore activé ».
+      Créée sur gm et citizen le 31/12/2026.
+    - PDF toujours en portrait, « APERÇU FACTURE » / « FACTURE », colonnes
+      dans l'ordre choisi (glisser-déposer), intitulé sur deux lignes, délai
+      de paiement sous Règlement, « Page n / N ».
+    - Messages d'erreur génériques ; le texte technique est replié sous
+      « Détails » (`errorJson` de `lib/http.ts`).
+    - Voyages : client lu aussi dans « Client : NOM » sans code et dans la
+      valeur indexée 76 ; statut ANNULE compté comme ANNULEE ; KPI carburant
+      = litres réellement servis (ordres de carburation liés au voyage).
 - **Modifier un dossier depuis le Monitor** (29/12/2026, branche
   `modification-dossiers`) : bouton « Modifier le dossier » du panneau de
   détail d'une ligne (toute vue dont les lignes ont un `uuid`).

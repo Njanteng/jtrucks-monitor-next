@@ -207,7 +207,7 @@ function computeRapportJournalier(etat = RapportJournalierState.etat, s = Rappor
   if (last && s.date && s.date <= last.date) {
     alertes.push(`La journée du ${rapportFrDate(last.date)} a déjà été clôturée${last.by ? ` par ${last.by}` : ""}.`);
   }
-  if (!reservoirs.length) erreurs.push("Aucun réservoir interne trouvé dans la table jtrucks_reservoirs_carburant.");
+  if (!reservoirs.length) erreurs.push("Aucun réservoir interne n'est enregistré : contactez l'administrateur.");
 
   return {
     date: s.date,
@@ -243,8 +243,9 @@ async function rjApi(method, body) {
     throw new Error("Session expirée : reconnectez-vous.");
   }
   if (!res.ok) {
-    const err = new Error((data && data.message) || `Erreur ${res.status}.`);
+    const err = new Error((data && data.message) || "Le service est momentanément indisponible. Réessayez dans un instant.");
     err.status = res.status;
+    err.detail = (data && data.detail) || "";
     throw err;
   }
   return data;
@@ -255,6 +256,7 @@ function loadRapportJournalier(force = false) {
   if (s.loading) return s.loading;
   if (s.etat && !force) return Promise.resolve();
   s.error = "";
+  s.errorDetail = "";
   renderRapportJournalier();
   s.loading = rjApi("GET")
     .then((data) => {
@@ -265,6 +267,7 @@ function loadRapportJournalier(force = false) {
     })
     .catch((e) => {
       s.error = e.message || "Chargement impossible.";
+      s.errorDetail = e.detail || "";
     })
     .finally(() => {
       s.loading = null;
@@ -431,7 +434,7 @@ function rjRenderPompes(r) {
   });
   return rjEl("div", { class: "data-table-wrap" }, rjEl("table", { class: "data-table rj-pompes" }, [
     rjEl("thead", {}, rjEl("tr", {}, [rjEl("th", { text: "Pompe" }), rjEl("th", { class: "cell-num", text: "Index début" }), rjEl("th", { class: "cell-num", text: "Index fin" }), rjEl("th", { class: "cell-num", text: "Litres au compteur" })])),
-    rjEl("tbody", {}, rows.length ? rows : rjEl("tr", {}, rjEl("td", { colspan: 4, text: "Aucune pompe dans la table jtrucks_voies_consommation_carburant." })))
+    rjEl("tbody", {}, rows.length ? rows : rjEl("tr", {}, rjEl("td", { colspan: 4, text: "Aucune pompe enregistrée." })))
   ]));
 }
 
@@ -440,7 +443,7 @@ function rjRenderConfirm(r) {
   if (!s.confirming) return null;
   return rjEl("div", { class: "rj-confirm", role: "alertdialog", "aria-labelledby": "rj-confirm-title" }, [
     rjEl("div", { id: "rj-confirm-title", class: "rj-confirm__title", text: `Clôturer la journée du ${rapportFrDate(r.date)} ?` }),
-    rjEl("p", { text: "Les stocks de fermeture saisis seront enregistrés dans FormSolution, les quantités consommées et vanne remises à 0, et l'index de début de chaque pompe remplacé par son index de fin. Cette action ne peut pas être annulée depuis le Monitor. Le PDF du rapport sera téléchargé." }),
+    rjEl("p", { text: "Les stocks de fermeture saisis seront enregistrés, les quantités consommées et vanne remises à 0, et l'index de début de chaque pompe remplacé par son index de fin. Cette action ne peut pas être annulée depuis le Monitor. Le PDF du rapport sera téléchargé." }),
     rjEl("div", { class: "rj-confirm__actions" }, [
       rjEl("button", { type: "button", class: "btn-refresh rj-btn-danger", id: "btn-rj-confirmer", disabled: s.closing, onclick: rjConfirmCloture }, [rjEl("i", { class: s.closing ? "bi bi-arrow-repeat rj-spin" : "bi bi-lock-fill", "aria-hidden": "true" }), s.closing ? " Clôture en cours…" : " Confirmer la clôture"]),
       rjEl("button", { type: "button", class: "btn-refresh", disabled: s.closing, onclick: () => { s.confirming = false; renderRapportJournalier(); } }, "Annuler")
@@ -463,7 +466,6 @@ function renderRapportJournalier() {
     } else if (s.etat) {
       parts.push("Aucune clôture enregistrée par le Monitor");
     }
-    if (s.source) parts.push(`Tables : ${s.source}`);
     info.textContent = parts.join(" · ");
   }
 
@@ -474,6 +476,7 @@ function renderRapportJournalier() {
   if (s.error && !s.etat) {
     box.replaceChildren(rjEl("div", { class: "block-state" }, [
       rjEl("p", { text: s.error }),
+      s.errorDetail ? rjEl("details", { class: "app-error-details" }, [rjEl("summary", { text: "Détails" }), rjEl("pre", { text: s.errorDetail })]) : null,
       rjEl("button", { type: "button", class: "btn-refresh", onclick: () => loadRapportJournalier(true) }, [rjEl("i", { class: "bi bi-arrow-clockwise", "aria-hidden": "true" }), " Réessayer"])
     ]));
     return;
@@ -550,7 +553,7 @@ async function rjConfirmCloture() {
     s.observations = "";
     s.date = rjToday();
   } catch (e) {
-    notify(e.message || "La clôture a échoué.", "error", { duration: 12000 });
+    notify(e.message || "La clôture a échoué.", "error", { duration: 12000, details: e.detail });
     if (e.status === 409) s.confirming = false;
   } finally {
     s.closing = false;
@@ -685,7 +688,7 @@ async function generateRapportJournalierPdf(r = computeRapportJournalier(), { fi
     numericCols: [1, 3]
   };
   if (!r.pompes.length) {
-    table(["Données", "", "", ""], [[{ content: t("Aucune pompe dans la table jtrucks_voies_consommation_carburant."), colSpan: 4 }]], pompeOpts);
+    table(["Données", "", "", ""], [[{ content: t("Aucune pompe enregistrée."), colSpan: 4 }]], pompeOpts);
   }
   for (let k = 0; k < r.pompes.length; k += 2) {
     const pair = r.pompes.slice(k, k + 2);

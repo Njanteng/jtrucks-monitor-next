@@ -1,7 +1,8 @@
 /**
  * Notifications discrètes (classes préfixées « app-toast » : Bootstrap a déjà une classe .toast masquée par défaut) (remplacent les alert() bloquants).
- *   notify("Message", "success" | "info" | "warning" | "error", { duration, action })
+ *   notify("Message", "success" | "info" | "warning" | "error", { duration, action, details })
  *   action = { label: "Réessayer", onClick: () => … }
+ *   details = texte technique (pour le support), replié sous « Détails »
  */
 function notify(message, type = "info", options = {}) {
   let region = document.getElementById("toast-region");
@@ -37,6 +38,20 @@ function notify(message, type = "info", options = {}) {
   const body = document.createElement("div");
   body.className = "app-toast__body";
   body.textContent = message;
+  if (options.details) {
+    const det = document.createElement("details");
+    det.className = "app-error-details";
+    const sum = document.createElement("summary");
+    sum.textContent = "Détails";
+    const pre = document.createElement("pre");
+    pre.textContent = options.details;
+    det.append(sum, pre);
+    // Détail ouvert : la notification reste affichée le temps de le lire.
+    det.addEventListener("toggle", () => {
+      if (det.open) clearTimeout(timer);
+    });
+    body.append(det);
+  }
   el.append(icon, body);
 
   let timer = null;

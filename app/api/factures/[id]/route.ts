@@ -28,7 +28,7 @@ export async function PUT(req: NextRequest, ctx: RouteContext<"/api/factures/[id
   try {
     body = await req.json();
   } catch {
-    return json({ error: "bad_request", message: "corps JSON attendu" }, 400);
+    return json({ error: "bad_request", message: "Requête illisible." }, 400);
   }
   try {
     const facture = await updateDraft(sessionOf(req.headers.get("cookie") || ""), id, parseFactureInput(body), user.login);
