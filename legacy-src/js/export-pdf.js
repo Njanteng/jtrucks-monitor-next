@@ -536,11 +536,8 @@ function exportTablePdf(tbodyId, title, searchInputId) {
 }
 
 function initPdfExportButtons() {
-  // [data-pdf-custom] : export PDF entièrement repris pour un module précis
-  // (voir Facturation → assets/js/export-pdf-facturation.js), qui gère son
-  // propre binding de clic et sa propre modale. Exclu ici pour ne jamais
-  // faire doublon avec le flux générique basé sur le DOM ci-dessus — tous
-  // les autres exports PDF de l'application restent strictement inchangés.
+  // [data-pdf-custom] : bouton dont l'export est géré par son propre module
+  // (aucun à ce jour) : exclu du flux générique ci-dessus.
   document.querySelectorAll(".btn-export-pdf[data-pdf-table]:not([data-pdf-custom])").forEach((btn) => {
     if (btn.dataset.pdfBound) return;
     btn.dataset.pdfBound = "1";

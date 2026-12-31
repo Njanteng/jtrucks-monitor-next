@@ -6,7 +6,8 @@
  * Elles sont recalculées à chaque chargement (jtrucks:data-ready).
  *
  * Périmètre des données :
- *   - Voyages en cours, factures, ressources : état ACTUEL (vues sans filtre de période)
+ *   - Voyages en cours, ressources : état ACTUEL (vues sans filtre de période)
+ *   - Factures et lignes à facturer : factures du Monitor (toutes dates)
  *   - Commandes, caisse, guérite              : période sélectionnée
  *
  * Seuils : voir ALERT_THRESHOLDS ci-dessous (à ajuster avec les équipes).
@@ -16,10 +17,10 @@
 const ALERT_THRESHOLDS = {
   // Voyage parti mais sans retour/livraison enregistrés (heures depuis le départ)
   voyageSansRetourH: { warning: 48, danger: 96 },
-  // Voyage terminé mais pas encore facturé (jours depuis la livraison/le retour)
-  voyageAFacturerJ: { warning: 7, danger: 30 },
-  // Facture émise mais pas encore payée (jours depuis la date de facture)
-  factureNonPayeeJ: { warning: 30, danger: 60 },
+  // Ligne à facturer en attente (jours depuis la plus ancienne ligne du client)
+  lignesAFacturerJ: { warning: 7, danger: 30 },
+  // Facture échue non payée (jours après l'échéance) : critique au-delà de danger
+  factureNonPayeeJ: { warning: 0, danger: 30 },
   // Opération de caisse validée mais pas exécutée (jours depuis l'opération)
   caisseNonExecuteeJ: { warning: 2, danger: 5 },
   // Part de ressources disponibles (en %) en dessous de laquelle on alerte
@@ -36,7 +37,7 @@ const ALERT_SEVERITIES = {
 // Onglet et champ de recherche vers lesquels le bouton « Ouvrir » renvoie.
 const ALERT_TYPES = {
   voyages: { label: "Voyages", tab: "voyage", search: "search-voyage" },
-  facturation: { label: "Facturation", tab: "facturation", search: "search-facturation" },
+  facturation: { label: "Facturation", tab: "facturation", search: "fc-list-q" },
   commandes: { label: "Commandes", tab: "commande", search: "search-commande" },
   caisse: { label: "Caisse", tab: "caisse", search: "search-caisse" },
   guerite: { label: "Guérite", tab: "guerite", search: "search-guerite" },
@@ -105,40 +106,46 @@ function alertRuleVoyagesSansRetour(out, now) {
   });
 }
 
-function alertRuleVoyagesAFacturer(out, now) {
-  const T = ALERT_THRESHOLDS.voyageAFacturerJ;
-  const voyages = getAllVoyagesTempsReel().filter((v) => !isVoyageStatutAnnulee(v));
-  getVoyagesAFacturer(voyages, (Store.data && Store.data.factures_global) || []).forEach((v) => {
-    const base = firstValidTimestamp(v, ["date_livraison_effective", "date_retour_effectif", "date_depart_effectif"]);
-    if (base === null) return;
+/**
+ * Lignes à facturer (jtrucks_facture) qui attendent depuis longtemps : une
+ * alerte par client, d'après sa ligne la plus ancienne (résumé des lignes à
+ * facturer du panneau Facturation, factures.js).
+ */
+function alertRuleLignesAFacturer(out, now) {
+  const T = ALERT_THRESHOLDS.lignesAFacturerJ;
+  const resume = (typeof FacturesState !== "undefined" && FacturesState.resume) || [];
+  resume.forEach((g) => {
+    const libres = (g.lignes || 0) - (g.bloquees || 0);
+    if (libres <= 0 || !g.du) return;
+    const base = new Date(`${g.du}T00:00:00`).getTime();
+    if (!Number.isFinite(base)) return;
     const days = (now - base) / 86400000;
     const sev = alertSeverityFor(days, T);
     if (!sev) return;
-    const ref = alertFirst(v, ["numero_voyage", "reference"]);
     out.push({
-      ...makeAlert("voyage_a_facturer", "voyages", sev, `Voyage terminé non facturé depuis ${Math.floor(days)} j`, ref, alertFirst(v, ["client_nom", "client"]), base),
-      tab: "facturation",
-      search: "search-voyages-a-facturer"
+      ...makeAlert("lignes_a_facturer", "facturation", sev, `Lignes à facturer depuis ${Math.floor(days)} j`, g.nom, `${libres} ligne(s)${g.connu ? "" : " · client divers"}`, base),
+      search: "fc-resume-q"
     });
   });
 }
 
+/** Factures du Monitor (factures-metrics.js) : rejetées, et échues non payées. */
 function alertRuleFactures(out, now) {
   const T = ALERT_THRESHOLDS.factureNonPayeeJ;
   ((Store.data && Store.data.factures_global) || []).forEach((f) => {
-    const ref = alertFirst(f, ["numero_facture", "reference", "numero", "name"]);
-    const client = alertFirst(f, ["client_nom", "client"]);
-    const since = firstValidTimestamp(f, ["date_facture", "date"]);
-    // Statut du dossier (statut/workflow) ET statut de paiement (statutFacture / statut_paiement)
-    const statut = alertNorm(`${alertFirst(f, ["statut", "workflow"])} ${getStatutPaiementValue(f)}`);
-    if (statut.includes("refus") || statut.includes("reject")) {
-      out.push(makeAlert("facture_refusee", "facturation", "danger", "Facture refusée", ref, client, since));
+    if (!f || typeof f !== "object") return;
+    const ref = f.reference;
+    const since = f.date_emission ? new Date(`${f.date_emission}T00:00:00`).getTime() : null;
+    if (f._etat === "rejetee") {
+      out.push(makeAlert("facture_refusee", "facturation", "danger", "Facture rejetée", ref, f.client, since));
       return;
     }
-    if (since === null || !isFactureEnAttentePaiement(f)) return;
-    const days = (now - since) / 86400000;
-    const sev = alertSeverityFor(days, T);
-    if (sev) out.push(makeAlert("facture_non_payee", "facturation", sev, `Facture non payée depuis ${Math.floor(days)} j`, ref, client, since));
+    if (!f.echue || !(f.reste > 0) || !f.date_echeance) return;
+    const ech = new Date(`${f.date_echeance}T00:00:00`).getTime();
+    const days = (now - ech) / 86400000;
+    // Échue : au moins « avertissement » ; critique après le seuil.
+    const sev = alertSeverityFor(days, T) || "warning";
+    out.push(makeAlert("facture_non_payee", "facturation", sev, `Facture échue non payée depuis ${Math.max(1, Math.floor(days))} j`, ref, `${f.client} · reste ${formatMoney(f.reste) || ""}`, ech));
   });
 }
 
@@ -198,7 +205,7 @@ function alertRuleRessources(out) {
 function computeAlerts(nowMs = Date.now()) {
   const out = [];
   // Une règle qui échoue (donnée inattendue) ne doit jamais empêcher les autres.
-  [alertRuleVoyagesSansRetour, alertRuleVoyagesAFacturer, alertRuleFactures, alertRuleCommandes, alertRuleCaisse, alertRuleGuerite, alertRuleRessources].forEach((rule) => {
+  [alertRuleVoyagesSansRetour, alertRuleLignesAFacturer, alertRuleFactures, alertRuleCommandes, alertRuleCaisse, alertRuleGuerite, alertRuleRessources].forEach((rule) => {
     try { rule(out, nowMs); } catch (e) { console.warn(`Règle d'alerte ignorée (${rule.name}) :`, e.message); }
   });
   return out.sort(

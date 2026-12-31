@@ -9,8 +9,7 @@
  * colonnes, comme le PDF.
  *
  * Généré dans le navigateur sans librairie : fichiers XML Office + ZipWriter.
- * Trois documents : liste (champs choisis, police réduite au-delà de 8 colonnes), fiche (panneau de détail) et
- * Facturation (facture → lignes de facture, comme le PDF Facturation).
+ * Deux documents : liste (champs choisis, police réduite au-delà de 8 colonnes) et fiche (panneau de détail).
  */
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const DOCX_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -304,41 +303,4 @@ async function exportFicheDocx(fiche) {
   });
   const blob = await buildDocxBlob(blocks, { orientation, title: `Fiche ${fiche.title}` });
   saveBlobAs(blob, ficheFileName(fiche, "docx"));
-}
-
-/** Facturation : chaque facture (champs choisis) suivie de ses lignes de facture, comme le PDF Facturation. */
-async function generateFacturationDocx(rows, factureFieldKeys, ligneFieldKeys, filtersLine) {
-  const orientation = ligneFieldKeys.length >= 6 ? "landscape" : "portrait";
-  const width = docxContentWidth(orientation);
-  const blocks = [...docxTitleBlocks("Facturation", filtersLine)];
-  rows.forEach((row, rowIndex) => {
-    factureFieldKeys.forEach((key) => {
-      blocks.push(
-        docxParagraph(
-          [
-            { text: `${getColumnHeaderLabel("facturation_principale", key)} : `, bold: true, size: 10, color: "1E1E1E" },
-            { text: formatFacturationPdfValue(row[key], key, row), size: 10, color: "141414" }
-          ],
-          { after: 2, keepNext: true }
-        )
-      );
-    });
-    blocks.push(docxParagraph({ text: "Lignes de facture", bold: true, size: 10.5, color: "2563EB" }, { after: 4, keepNext: true }));
-    const lignes = Array.isArray(row.facturelignes) ? row.facturelignes : [];
-    if (!lignes.length || !ligneFieldKeys.length) {
-      blocks.push(docxParagraph({ text: "Aucune ligne de facture", italic: true, size: 9, color: "8C8C8C" }, { after: 10 }));
-    } else {
-      blocks.push(
-        docxTable(
-          ligneFieldKeys.map((k) => humanizeFieldKey(k)),
-          lignes.map((l) => ligneFieldKeys.map((k) => formatFacturationPdfValue(l[k], k))),
-          { fontSize: exportTableStyle(ligneFieldKeys.length, orientation).fontSize, width }
-        )
-      );
-    }
-    blocks.push(docxParagraph("", { after: 10, border: rowIndex < rows.length - 1 }));
-    if (rowIndex < rows.length - 1) blocks.push(docxParagraph("", { after: 10 }));
-  });
-  const blob = await buildDocxBlob(blocks, { orientation, title: "JTrucks Monitor — Facturation" });
-  saveBlobAs(blob, exportFileName("Facturation", "docx"));
 }

@@ -49,7 +49,8 @@ export function genericMessage(status: number): string {
 export function errorJson(error: string, message: string | undefined, status: number, extra: Record<string, unknown> = {}): Response {
   const text = (message || "").trim();
   if (!text) return json({ error, message: genericMessage(status), ...extra }, status);
-  if (!isTechnicalMessage(text)) return json({ error, message: text, ...extra }, status);
+  // Erreur imprévue (server_error) : toujours technique (ex. « EROFS: read-only file system »).
+  if (error !== "server_error" && !isTechnicalMessage(text)) return json({ error, message: text, ...extra }, status);
   return json({ error, message: genericMessage(status), detail: text, ...extra }, status);
 }
 

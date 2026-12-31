@@ -47,7 +47,6 @@ const REPORT_MODULE_LABELS = {
   caisse: "Caisse",
   carburation: "Carburation",
   guerite: "Guérite",
-  facturation: "Facturation",
   administration: "Administration"
 };
 
@@ -104,7 +103,6 @@ const REPORT_DATASETS = {
     fields: reportFieldsFromColumns(RAPPORT_CONSO_ROUTE_COLUMNS)
   },
   guerite: reportModuleDataset("guerite", "Mouvements de guérite", () => filterValidRows(Store.data.guerite || [], "guerite"), "guerite"),
-  facturation: reportModuleDataset("facturation", "Factures", () => getFacturationExportRows(), "facturation_principale"),
   administration: reportModuleDataset("administration", "Dossiers d'administration", () => Store.data.administration || [], "administration")
 };
 

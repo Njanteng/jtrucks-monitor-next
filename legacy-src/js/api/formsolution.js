@@ -22,9 +22,8 @@
 // donc toujours les anciens noms de champs des vues jtrucks_*.
 const VIEWS = {
   commandes: "commande",
-  // Facturation : reste sur l'ancienne vue tant que la vue "facturation"
-  // n'expose ni les lignes (facturelignes) ni le statut de paiement.
-  factures: "jtrucks_factures_periode",
+  // Facturation : plus de vue FormSolution, la facturation se fait dans le
+  // Monitor (Store.data.factures / factures_global : factures-metrics.js).
   guerite: "guerite",
   // CORRECTIF v10 : ne plus utiliser jtrucks_voyages_jour / jtrucks_voyages_semaine
   // (chevauchement jour ⊂ semaine → double comptage). Une seule vue paramétrable.
@@ -36,9 +35,6 @@ const VIEWS = {
   // jamais filtrée par la période — même vue que voyages_periode, mais
   // chargée sans filtre de date pour refléter l'état actuel du système.
   voyages_temps_reel: "voyage",
-  // "Voyages à facturer" (apps.js) : toutes les factures, sans filtre de
-  // date, pour exclure les voyages déjà facturés hors période.
-  factures_global: "jtrucks_factures_periode",
   // Modification 2 : l'ancienne vue voyages_30j (fenêtre fixe indépendante
   // du filtre global) a été retirée — les tops chauffeurs/véhicules
   // utilisent désormais voyages_periode déjà filtré par la période active.
@@ -58,7 +54,6 @@ const MODULE_LABELS = {
   caisse: "Caisse",
   carburation: "Carburation",
   voyages_temps_reel: "Voyage",
-  factures_global: "Facturation",
   cuves: "Carburation",
   carburation_execution: "Carburation",
   commandes_extended: "Commande"
@@ -512,7 +507,7 @@ async function fetchView(viewName, filters = {}) {
  * delta d-1 couvre toujours l'écart depuis le dernier chargement complet.
  * `administration` n'en fait pas partie : ses lignes n'ont pas d'uuid.
  */
-const CACHED_GLOBAL_VIEW_KEYS = ["voyages_temps_reel", "factures_global"];
+const CACHED_GLOBAL_VIEW_KEYS = ["voyages_temps_reel"];
 const GLOBAL_VIEWS_FULL_RELOAD_MS = 30 * 60 * 1000;
 const _globalViewCache = {};
 
@@ -655,9 +650,11 @@ function _restorePeriodFromCache(key) {
   Store.employes = c.employes;
   Store.vehicules = c.vehicules;
   Store.lastRefresh = c.at;
-  Store.failedViews = [];
+  Store.failedViews = typeof FacturesState !== "undefined" && !FacturesState.loaded ? [MODULE_LABELS.factures] : [];
   Store.error = null;
   Store.loading = false;
+  // Factures du Monitor : état courant (émissions, paiements depuis la mise en cache).
+  if (typeof fmSyncStore === "function") fmSyncStore();
   document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
   LoadingUI.stop();
   return true;
@@ -716,6 +713,8 @@ async function _refreshAllImpl() {
     fetchTableRows(REFERENTIEL_TABLES.vehicules),
     fetchTableRows(REFERENTIEL_TABLES.employes)
   ]);
+  // Factures du Monitor (factures-metrics.js), relues si elles datent de plus d'une minute.
+  const facturesMonitor = typeof fmLoadForStore === "function" ? fmLoadForStore().then(() => true, (e) => { console.warn("Erreur factures:", e); return false; }) : Promise.resolve(true);
 
   try {
     const results = await Promise.allSettled(
@@ -747,12 +746,14 @@ async function _refreshAllImpl() {
     // Échec d'une des tables : signalé comme le module Administration (dont
     // dépendent les blocs véhicules / personnel, cf. data-source).
     const referentielsFailed = vehiculesRes.status === "rejected" || employesRes.status === "rejected";
+    const facturesFailed = !(await facturesMonitor);
     const failedLabels = [
       ...new Set(
         entries
           .filter(([key], idx) => key !== "commandes_extended" && results[idx].status === "rejected")
           .map(([key]) => MODULE_LABELS[key] || key)
           .concat(referentielsFailed ? [MODULE_LABELS.administration] : [])
+          .concat(facturesFailed ? [MODULE_LABELS.factures] : [])
       )
     ];
 
@@ -787,10 +788,13 @@ async function _refreshAllImpl() {
 
     Store.data = next;
     applyReferentiels(vehiculesRes, employesRes);
+    if (typeof fmSyncStore === "function") fmSyncStore();
     Store.lastRefresh = new Date();
     Store.failedViews = failedLabels;
     Store.loading = false;
-    if (!failedLabels.length) _cachePeriod(startKey);
+    // Factures du Monitor illisibles seules : la période reste en cache (elles sont
+    // relues au prochain chargement réseau et recalculées à la restauration).
+    if (!failedLabels.filter((l) => l !== MODULE_LABELS.factures).length) _cachePeriod(startKey);
 
     document.dispatchEvent(new CustomEvent("jtrucks:data-ready"));
     return Store;

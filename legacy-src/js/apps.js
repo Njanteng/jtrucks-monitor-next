@@ -581,17 +581,17 @@ function buildExplorerRows() {
       false
     )
   );
-  (Store.data.factures || []).forEach((r) => {
-    const s = (r.statut || "").toLowerCase();
+  // Factures du Monitor (factures-metrics.js) : état de paiement du suivi.
+  (Store.data.factures || []).forEach((r) =>
     push(
       "Facturation",
-      r.reference || r.numero_facture || "—",
-      formatMoney(parseAmount(r.montant_ttc), false) || "—",
-      r.statut || "—",
-      formatDate(r.lastUpdate) || "—",
-      s.includes("pay") || s.includes("termin") || s.includes("done")
-    );
-  });
+      r.reference || "—",
+      formatMoney(parseAmount(r.net_a_payer), false) || "—",
+      r.etat || r.statut || "—",
+      formatDate(r.lastUpdate || r.date_emission) || "—",
+      r._etat === "payee"
+    )
+  );
   (Store.data.caisse || []).forEach((r) =>
     push(
       "Caisse",
@@ -654,7 +654,6 @@ function renderExplorer() {
     commande: [Store.data.commandes || [], "commande"],
     voyage: [getAllVoyages(), "voyage"],
     caisse: [Store.data.caisse || [], "caisse"],
-    facturation: [Store.data.factures || [], "facturation"],
     carburation: [Store.data.carburation || [], "carburation"],
     guerite: [Store.data.guerite || [], "guerite"],
     exploitation: [getVoyagesExploitationEnMission(), "voyage"]
@@ -856,92 +855,36 @@ function openKpiDrilldown(id) {
 /* ───────── Facturation ───────── */
 
 /**
- * Recherche une immatriculation directement portée par la facture elle-même
- * (avant de se rabattre sur facturelignes) — n'importe lequel des noms de
- * champ déjà utilisés ailleurs dans le projet pour un véhicule.
+ * KPI et graphique de l'onglet Facturation, calculés sur les factures du
+ * Monitor (factures-metrics.js) : globales, d'avance et de solde émises
+ * dans la période (date d'émission), avec leur suivi (paiements…). Les
+ * pro-forma, avoirs et brouillons n'y entrent pas. L'établissement, la
+ * liste et le suivi des factures sont dans le panneau du haut (factures.js).
  */
-const FACTURE_PLATE_FIELDS = ["immatriculation", "immatriculation_vehicule", "vehicule_immatriculation", "immatriculation_tracteur", "vehicule"];
-
-function getDirectFacturePlate(facture) {
-  for (const field of FACTURE_PLATE_FIELDS) {
-    const v = facture?.[field];
-    if (v !== undefined && v !== null && String(v).trim() !== "") return String(v).trim();
-  }
-  return null;
-}
-
-/**
- * "Immatriculation Véhicule" — demande "Réorganisation des colonnes" :
- * si l'information n'est pas directement sur la facture, elle est
- * récupérée depuis facturelignes ; plusieurs véhicules distincts sont
- * affichés comme "PLAQUE (+n)" (premier véhicule + nombre d'autres).
- */
-function computeFactureImmatriculationVehicule(facture) {
-  const lignes = Array.isArray(facture?.facturelignes) ? facture.facturelignes : [];
-  const seen = new Set();
-  const plates = [];
-  lignes.forEach((ligne) => {
-    for (const field of FACTURE_PLATE_FIELDS) {
-      const v = ligne?.[field];
-      if (v !== undefined && v !== null && String(v).trim() !== "") {
-        const plate = String(v).trim();
-        if (!seen.has(plate.toLowerCase())) {
-          seen.add(plate.toLowerCase());
-          plates.push(plate);
-        }
-        break;
-      }
-    }
-  });
-  if (!plates.length) return null;
-  return plates.length === 1 ? plates[0] : `${plates[0]} (+${plates.length - 1})`;
-}
-
-/**
- * Copies d'affichage des factures pour le tableau PRINCIPAL uniquement :
- * ajoute la colonne "Immatriculation Véhicule" calculée depuis
- * facturelignes UNIQUEMENT si la facture n'a déjà aucun champ plaque
- * direct. Ne modifie jamais Store.data.factures (copie superficielle),
- * conformément à "ne pas modifier les données provenant de FormSolution".
- */
-function buildFacturationDisplayRows(rows) {
-  return (rows || []).map((r) => {
-    if (getDirectFacturePlate(r)) return r;
-    const computed = computeFactureImmatriculationVehicule(r);
-    if (!computed) return r;
-    return { ...r, immatriculation_vehicule: computed };
-  });
-}
-
-/**
- * Lignes réellement affichées dans le tableau PRINCIPAL des factures
- * (mêmes règles que renderFacturation() ci-dessous : dossiers valides
- * uniquement, 100 premiers, colonne Immatriculation Véhicule calculée).
- * Réutilisée telle quelle par l'export PDF Facturation (export-pdf-facturation.js)
- * afin que le PDF reconstruit à partir des données JavaScript porte
- * exactement sur le même jeu de factures que celui affiché à l'écran.
- */
-function getFacturationExportRows() {
+function renderFacturation() {
   const fact = Store.data.factures || [];
-  return buildFacturationDisplayRows(
-    sortDossiersRecents(filterValidRows(fact, "factures"), "factures")
+  const k = fmKpis(fact);
+  const cols = FM_DRILLDOWN_COLUMNS;
+  const n = (x) => `${formatNumber(x)} facture${x > 1 ? "s" : ""}`;
+  fillKpiGrid("kpi-facturation", [
+    { label: "Factures émises", value: formatMoney(k.emises.montant), detail: n(k.emises.rows.length), icon: "bi-cash", variant: "info", drilldown: registerKpiDrilldown("fact-emises", "Factures émises", k.emises.rows, "factures_monitor", cols) },
+    { label: "Montant encaissé", value: formatMoney(k.paye.montant), detail: `${n(k.payees.rows.length)} payée${k.payees.rows.length > 1 ? "s" : ""} en totalité`, icon: "bi-check2-circle", variant: "success", drilldown: registerKpiDrilldown("fact-payees", "Factures payées (tout ou partie)", k.paye.rows, "factures_monitor", cols) },
+    { label: "Reste à payer", value: formatMoney(k.reste.montant), detail: n(k.reste.rows.length), icon: "bi-hourglass-split", variant: "warning", drilldown: registerKpiDrilldown("fact-reste", "Factures à encaisser", k.reste.rows, "factures_monitor", cols) },
+    { label: "Factures échues", value: formatMoney(k.echues.montant), detail: `${n(k.echues.rows.length)}${k.rejetees.length ? ` · ${formatNumber(k.rejetees.length)} rejetée${k.rejetees.length > 1 ? "s" : ""}` : ""}`, icon: "bi-exclamation-triangle", variant: "danger", drilldown: registerKpiDrilldown("fact-echues", "Factures échues non payées", k.echues.rows, "factures_monitor", cols) }
+  ]);
+
+  // Une barre par jour de la période : net à payer des factures émises ce
+  // jour-là (somme des barres = KPI « Factures émises »).
+  const hist = seriesFacturationHistogram(k.emises.rows);
+  createBarChart(
+    "chart-facturation",
+    hist.labels.length ? hist.labels : ["—"],
+    [barDataset("Montant facturé (FCFA)", hist.values.length ? hist.values : [0], CHART_COLORS.primary)],
+    { plugins: { legend: { display: false } } }
   );
 }
 
-/**
- * ─────────────────────────────────────────────────────────────────────
- * "Voyages à facturer" — Master/Detail à DEUX niveaux supplémentaires
- * (Actions DECARG puis Motifs facturables), demandé pour se rapprocher
- * du fonctionnement Master/Detail des grands ERP (SAP, Dynamics, Oracle
- * Fusion, Odoo…). Réutilise exactement les composants existants : classes
- * CSS .row-clickable/.row-detail/.detail-table-wrap/.data-table déjà
- * utilisées par le Master/Detail des lignes de facture, badgeHtml(),
- * formatMoney()/formatNumber(), et bindMasterDetailToggle() (voir
- * tables.js). Ne modifie jamais les données FormSolution : uniquement
- * de la lecture (getNestedArrayCI/getNestedObjectCI ci-dessous), aucune
- * écriture sur voyage/action/motif.
- * ─────────────────────────────────────────────────────────────────────
- */
+/* Lecture insensible à la casse des listes et objets imbriqués des dossiers (charges des voyages). */
 
 /** Lecture d'un tableau imbriqué, insensible à la casse de la clé (les
  * dossiers FormSolution mélangent parfois casse capitalisée — ex.
@@ -975,441 +918,6 @@ function isFacturerClientOui(value) {
 /** Motifs FACTURABLES (facturer_client = Oui uniquement) d'une action. */
 function getMotifsFacturables(action) {
   return getNestedArrayCI(action, "Motifs").filter((m) => isFacturerClientOui(m?.facturer_client));
-}
-
-/**
- * Actions DECARG facturables d'un voyage — les DEUX conditions ci-dessous
- * doivent être respectées SIMULTANÉMENT :
- *   1) code = DECARG (toute autre action, ex. CARBVEH/SORTPARC/CONFDEP…, ignorée)
- *   2) au moins un Motif avec facturer_client = Oui (sinon l'action DECARG
- *      elle-même n'est pas affichée).
- * Source : voyage.evenements_preparation[].Actions[].
- */
-function getActionsDecargFacturables(voyage) {
-  const evenements = getNestedArrayCI(voyage, "evenements_preparation");
-  const actions = evenements.flatMap((ev) => getNestedArrayCI(ev, "Actions"));
-  return actions.filter(
-    (a) => a && String(a.code || "").trim().toUpperCase() === "DECARG" && getMotifsFacturables(a).length > 0
-  );
-}
-
-/** Colonnes du tableau des Actions DECARG (niveau 2), dans l'ordre demandé. */
-const ACTION_DECARG_COLUMNS = [
-  { key: "code", label: "Code", cls: "ref" },
-  { key: "nom", label: "Nom" },
-  { key: "type", label: "Type" },
-  { key: "validation_requise", label: "Validation requise" },
-  { key: "choix_beneficiaire", label: "Choix bénéficiaire" },
-  { key: "beneficiaire_nature", label: "Nature du bénéficiaire" },
-  { key: "beneficiaire_matricule", label: "Matricule bénéficiaire", cls: "ref" },
-  { key: "beneficiaire_nom", label: "Nom bénéficiaire" },
-  { key: "beneficiaire_fonction", label: "Fonction bénéficiaire" },
-  { key: "description", label: "Description" }
-];
-
-/** Colonnes du tableau des Motifs facturables (niveau 3), dans l'ordre demandé.
- * Montants/quantités formatés comme partout ailleurs dans le dashboard
- * (formatMoney/formatNumber : séparateur de milliers "fr-FR").
- * Convention numérique globale : cls "cell-num" → alignement automatique
- * à droite des colonnes numériques, y compris dans les tableaux imbriqués. */
-const MOTIF_COLUMNS = [
-  { key: "designation", label: "Désignation" },
-  { key: "code", label: "Code", cls: "ref" },
-  { key: "groupe", label: "Groupe" },
-  { key: "reference", label: "Référence", cls: "ref" },
-  { key: "quantite", label: "Quantité", type: "number", cls: "mono cell-num" },
-  { key: "unite", label: "Unité" },
-  { key: "prix_unitaire", label: "Prix unitaire", type: "money", cls: "mono cell-num" },
-  { key: "montant", label: "Montant", type: "money", cls: "mono cell-num" },
-  { key: "facturer_client", label: "Facturer client", type: "badge" }
-];
-
-function buildActionDecargDisplayRow(action) {
-  const b = getNestedObjectCI(action, "Beneficiaire");
-  return {
-    code: action.code,
-    nom: action.nom,
-    type: action.type,
-    validation_requise: action.validation_requise,
-    choix_beneficiaire: action.choix_beneficiaire,
-    beneficiaire_nature: b.nature,
-    beneficiaire_matricule: b.matricule,
-    beneficiaire_nom: b.nom,
-    beneficiaire_fonction: b.fonction,
-    description: action.description
-  };
-}
-
-function formatActionDecargCellValue(value) {
-  if (value === undefined || value === null || value === "") return "—";
-  if (typeof value === "boolean") return value ? "Oui" : "Non";
-  return String(value);
-}
-
-function formatMotifCellValue(col, value) {
-  if (col.type === "money") {
-    if (value === undefined || value === null || value === "") return "—";
-    return formatMoney(parseAmount(value)) || String(value);
-  }
-  if (col.type === "number") {
-    if (value === undefined || value === null || value === "") return "—";
-    const hasDecimal = String(value).replace(",", ".").includes(".");
-    return formatNumber(parseAmount(value), hasDecimal ? 2 : 0) ?? String(value);
-  }
-  if (col.type === "badge") return badgeHtml(isFacturerClientOui(value) ? "Oui" : String(value ?? "—"));
-  return formatActionDecargCellValue(value);
-}
-
-/** Tableau niveau 3 (Motifs facturables d'une action DECARG) — lecture seule,
- * jamais cliquable (dernier niveau de la hiérarchie). */
-function buildMotifsTableHtml(motifs) {
-  if (!motifs.length) {
-    return `<div class="empty-state empty-state--inline"><i class="bi bi-inbox"></i><p>Aucun motif facturable</p></div>`;
-  }
-  const theadHtml = `<tr>${MOTIF_COLUMNS.map((c) => `<th>${c.label}</th>`).join("")}</tr>`;
-  const tbodyHtml = motifs
-    .map((m) => {
-      const cells = MOTIF_COLUMNS.map((c) => {
-        const cls = c.cls ? ` class="${c.cls}"` : "";
-        return `<td${cls}>${formatMotifCellValue(c, m?.[c.key])}</td>`;
-      }).join("");
-      return `<tr>${cells}</tr>`;
-    })
-    .join("");
-  return `<div class="detail-table-wrap"><table class="data-table"><thead>${theadHtml}</thead><tbody>${tbodyHtml}</tbody></table></div>`;
-}
-
-/** Compteur servant uniquement à donner un id de tbody unique par action
- * développable au sein d'un même rendu (aucune signification métier). */
-let actionsDecargRenderSeq = 0;
-
-/**
- * Tableau niveau 2 (Actions DECARG facturables d'un voyage) — chaque ligne
- * est intégralement cliquable (aucun bouton/flèche) et développe son
- * tableau de Motifs (niveau 3) juste en dessous, une seule action ouverte
- * à la fois. Appelé par renderDynamicTable() via detailOptions.buildDetailHtml
- * (voir tables.js) pour le tableau "Voyages à facturer".
- */
-function buildActionsDecargTableHtml(voyage) {
-  const actions = getActionsDecargFacturables(voyage);
-  if (!actions.length) {
-    return `<div class="empty-state empty-state--inline"><i class="bi bi-inbox"></i><p>Aucune action de décaissement facturable</p></div>`;
-  }
-  const theadHtml = `<tr>${ACTION_DECARG_COLUMNS.map((c) => `<th>${c.label}</th>`).join("")}</tr>`;
-  const tbodyId = `tbody-actions-decarg-${++actionsDecargRenderSeq}`;
-  const rowsHtml = actions
-    .map((action) => {
-      const display = buildActionDecargDisplayRow(action);
-      const cells = ACTION_DECARG_COLUMNS.map((c) => {
-        const cls = c.cls ? ` class="${c.cls}"` : "";
-        return `<td${cls}>${formatActionDecargCellValue(display[c.key])}</td>`;
-      }).join("");
-      const motifsHtml = buildMotifsTableHtml(getMotifsFacturables(action));
-      return (
-        `<tr class="row-clickable">${cells}</tr>` +
-        `<tr class="row-detail"><td colspan="${ACTION_DECARG_COLUMNS.length}">${motifsHtml}</td></tr>`
-      );
-    })
-    .join("");
-  return `<div class="detail-table-wrap"><table class="data-table"><thead>${theadHtml}</thead><tbody id="${tbodyId}">${rowsHtml}</tbody></table></div>`;
-}
-
-function renderFacturation() {
-  const fact = Store.data.factures || [];
-  // Bloc 2/4 — KPI calculés à partir du véritable statut FormSolution
-  // (champ `statutFacture`), aucune heuristique de mots-clés.
-  const emises = fact.length;
-  const payees = countFacturesPayeesReel(fact);
-  const ttc = sumMontantTtc(fact);
-  const facturesValidees = getFacturesValidees(fact);
-  const montantValidees = sumMontantTtc(facturesValidees);
-  const facturesPayeesRows = getFacturesPayees(fact);
-  // KPI — Montant des factures payées (statutFacture = PAYÉ, exclusivement).
-  const montantPayees = computeMontantFacturesPayees(fact);
-  // KPI "Factures en attente de paiement" (statutFacture = ACCEPTÉ/ACCEPTE,
-  // exclusivement) : même ensemble de factures pour le nombre et le montant.
-  const facturesEnAttentePaiement = getFacturesEnAttentePaiement(fact);
-  const montantAttentePaiement = computeMontantFacturesEnAttentePaiement(fact);
-
-  // Page complète Facturation : les 5 KPI sont toujours présents.
-  fillKpiGrid("kpi-facturation", [
-    { label: "Factures établies", value: formatMoney(ttc), detail: `${formatNumber(emises)} facture${emises > 1 ? "s" : ""}`, icon: "bi-cash", variant: "info", drilldown: registerKpiDrilldown("fact-toutes", "Toutes les factures", fact, "facturation") },
-    { label: "Factures validées", value: formatMoney(montantValidees), detail: `${formatNumber(facturesValidees.length)} facture${facturesValidees.length > 1 ? "s" : ""}`, icon: "bi-receipt", variant: "primary", drilldown: registerKpiDrilldown("fact-validees", "Factures validées", facturesValidees, "facturation") },
-    { label: "Factures payées", value: formatMoney(montantPayees), detail: `${formatNumber(payees)} facture${payees > 1 ? "s" : ""}`, icon: "bi-check2-circle", variant: "success", drilldown: registerKpiDrilldown("fact-payees", "Factures payées", facturesPayeesRows, "facturation") },
-    { label: "Factures en attente de paiement", value: formatMoney(montantAttentePaiement), detail: `${formatNumber(facturesEnAttentePaiement.length)} facture${facturesEnAttentePaiement.length > 1 ? "s" : ""}`, icon: "bi-hourglass-split", variant: "warning", drilldown: registerKpiDrilldown("fact-attente-paiement", "Factures en attente de paiement", facturesEnAttentePaiement, "facturation") }
-
-  ]);
-
-  // Histogramme "Montant facturé - Évolution" — une barre par jour de la
-  // période sélectionnée (filtre 7/14/30 jours ou personnalisé), calculé
-  // sur les factures ÉTABLIES (toutes, mêmes données que le KPI "Factures
-  // établies" ci-dessus) : la somme des barres doit toujours être
-  // strictement égale au montant de ce KPI.
-  const hist = seriesFacturationHistogram(fact);
-  createBarChart(
-    "chart-facturation",
-    hist.labels.length ? hist.labels : ["—"],
-    [barDataset("Montant facturé (FCFA)", hist.values.length ? hist.values : [0], CHART_COLORS.primary)],
-    { plugins: { legend: { display: false } } }
-  );
-
-  // Bloc 5 — Liste des factures : mêmes règles d'exclusion des dossiers
-  // vides/incomplets que dashboardv22.html (référence nulle, montant_ttc
-  // nul, workflowStatus = START). TABLEAUX DES 6 APPLICATIONS : toutes les
-  // colonnes du dossier FormSolution sont affichées (renderDynamicTable),
-  // avec défilement horizontal sur une seule ligne. TOUS les dossiers sont
-  // accessibles (pagination 100 lignes/page), le compteur = total et
-  // l'export CSV couvre le jeu complet filtré (le PDF reste l'export
-  // spécialisé Facturation, data-pdf-custom).
-  initPaginatedDynamicTable({
-    theadId: "thead-facturation",
-    tbodyId: "tbody-facturation",
-    searchInputId: "search-facturation",
-    countId: "search-facturation-count",
-    paginationId: "pagination-facturation",
-    rows: getFacturationExportRows(),
-    moduleKey: "facturation_principale",
-    pageSize: 100,
-    csvBtnId: "btn-facturation-csv",
-    title: "Facturation",
-    detailOptions: {
-      getDetailRows: (row) => row.facturelignes,
-      detailModuleKey: "facturelignes",
-      drawerTitle: "Lignes de facture"
-    }
-  });
-
-  // Bloc 6 — "Voyages à facturer" : voyages possédant au moins une action de
-  // facturation (FACVOY / FACCMD / CLOVOY / CLOCMD) dans evenements[].Actions[]
-  // ET absents de toutes les facturelignes (voir getVoyagesAFacturer).
-  //
-  // CORRECTIF PRODUCTION — source de données pour l'exclusion :
-  //   L'ancienne logique utilisait `fact` (factures filtrées par période),
-  //   ce qui excluait les factures hors de la période active. Un voyage
-  //   facturé il y a plus de 7 jours (période par défaut) n'était pas
-  //   retrouvé dans `facturelignes` et apparaissait à tort dans le tableau.
-  //   On utilise désormais `factures_global` (TOUTES les factures, chargées
-  //   sans filtre de période — voir formsolution.js) pour la vérification
-  //   d'exclusion. Le fallback sur `fact` n'est conservé que si
-  //   `factures_global` est vide/indisponible.
-  //
-  // Garde de chargement : si les données ne sont pas encore prêtes (API
-  // en cours), on affiche un état de chargement au lieu de considérer
-  // silencieusement que tous les voyages sont à facturer (point 12).
-  const voyagesTous = getAllVoyages();
-  const facturesExclusion = Store.data.factures_global || fact;
-
-  // Logs de diagnostic temporaires (point 15) — à retirer après validation
-  // en production.
-  if (window.console && console.log) {
-    console.log("[JTM Diagnostic] Nombre de voyages (période):", voyagesTous.length);
-    console.log("[JTM Diagnostic] Nombre de factures (période):", fact.length);
-    console.log("[JTM Diagnostic] Nombre de factures (global):", (Store.data.factures_global || []).length);
-    const _diagSet = getVoyagesFacturesSet(facturesExclusion);
-    console.log("[JTM Diagnostic] Identifiants facturés extraits:", _diagSet.size);
-    console.log("[JTM Diagnostic] Échantillon identifiants:", [..._diagSet].slice(0, 5));
-    if (voyagesTous.length > 0) {
-      const _v0 = voyagesTous[0];
-      console.log("[JTM Diagnostic] Premier voyage (champ):", {
-        numero_voyage: _v0.numero_voyage,
-        reference: _v0.reference,
-        _source: _v0._source
-      });
-    }
-    if (facturesExclusion.length > 0) {
-      const _f0 = facturesExclusion[0];
-      console.log("[JTM Diagnostic] Première facture (champs):", {
-        reference: _f0.reference,
-        _source: _f0._source,
-        hasFacturelignes: !!(_f0.facturelignes || _f0.FactureLignes),
-        typeFacturelignes: typeof (_f0.facturelignes || _f0.FactureLignes)
-      });
-      const _lignes = toArray(_f0.facturelignes || _f0.FactureLignes);
-      if (_lignes.length > 0) {
-        console.log("[JTM Diagnostic] Première ligne facture (champs):", {
-          identifiant: _lignes[0].identifiant,
-          Identifiant: _lignes[0].Identifiant,
-          keys: Object.keys(_lignes[0]).slice(0, 10)
-        });
-      }
-    }
-  }
-
-  const voyagesAFacturerRows = voyagesTous.length > 0
-    ? sortDossiersRecents(
-        filterValidRows(getVoyagesAFacturer(voyagesTous, facturesExclusion), "voyages_periode"),
-        "voyages_periode"
-      )
-    : [];
-
-  initPaginatedDynamicTable({
-    theadId: "thead-voyages-a-facturer",
-    tbodyId: "tbody-voyages-a-facturer",
-    searchInputId: "search-voyages-a-facturer",
-    countId: "search-voyages-a-facturer-count",
-    paginationId: "pagination-voyages-a-facturer",
-    rows: voyagesAFacturerRows,
-    moduleKey: "voyages_a_facturer",
-    pageSize: 100,
-    csvBtnId: "btn-voyages-a-facturer-csv",
-    pdfBtnId: "btn-voyages-a-facturer-pdf",
-    title: "Voyages à facturer",
-    detailOptions: { buildDetailHtml: buildVoyagesAFacturerDetailHtml, drawerTitle: "Détails du voyage" }
-  });
-}
-
-/** Codes des actions de facturation rendant un voyage éligible au tableau
- * "Voyages à facturer" (recherche dans evenements[].Actions[], voir
- * getActionsChargesParCode). Exclusivement ces quatre codes. */
-const VOYAGE_FACTURATION_CODES = ["FACVOY", "FACCMD", "CLOVOY", "CLOCMD"];
-
-/**
- * Voyages pouvant encore être facturés. Nouvelle logique métier :
- *   - Éligibilité : le voyage possède au moins une action dont le code est
- *     FACVOY / FACCMD / CLOVOY / CLOCMD dans evenements[].Actions[] (repli
- *     evenements_preparation, casse insensible) — aucun critère de statut.
- *   - Exclusion : voyage déjà présent dans les facturelignes des factures
- *     actuellement chargées (logique existante getVoyagesFacturesSet, seule
- *     source de vérité pour "voyage facturé" — jamais voyage_concerne /
- *     facturee).
- * Un voyage n'apparaît qu'une seule fois, même s'il possède plusieurs actions
- * de facturation. Aucune donnée FormSolution n'est modifiée (lecture seule).
- */
-function getVoyagesAFacturer(voyages, factures) {
-  const voyagesFactures = getVoyagesFacturesSet(factures);
-  return (voyages || []).filter(
-    (voyage) =>
-      getActionsChargesParCode([voyage], VOYAGE_FACTURATION_CODES).length > 0 &&
-      !voyagesFactures.has(String(voyage.numero_voyage || "").trim().toLowerCase())
-  );
-}
-
-/** Colonnes du tableau "INFORMATIONS DU VOYAGE" (détail au clic d'un voyage
- * à facturer), dans l'ordre EXACT demandé. Chaque colonne résout sa valeur
- * sur la ligne réelle du voyage via un matcher de clé normalisée (accents,
- * casse et ponctuation ignorés) — lecture seule des données FormSolution
- * existantes, aucune donnée inventée ; champ absent → "—". Types de
- * formatage identiques aux sous-tableaux Master/Detail existants (money /
- * number / date / ref / text). UNITÉ FACTURATION n'existant pas sous un nom
- * confirmé dans les données : variantes "unite*facturation" d'abord, repli
- * sur un champ "unite" simple. */
-const VOYAGE_INFOS_COLUMNS = [
-  {
-    label: "VÉHICULE",
-    match: (k) => (k.includes("vehicule") && k.includes("immat")) || k.includes("tracteur"),
-    type: "ref"
-  },
-  { label: "NUMERO BORDEREAU", match: (k) => k.includes("bordereau"), type: "ref" },
-  { label: "N° VOYAGE", match: (k) => k.includes("numero") && k.includes("voyage"), type: "ref" },
-  { label: "QUANTITÉ", match: (k) => k.includes("quantite"), type: "number", numeric: true },
-  {
-    label: "PRIX UNITAIRE",
-    match: (k) => k.includes("prix") && k.includes("unit"),
-    type: "money",
-    numeric: true
-  },
-  {
-    label: "MONTANT VOYAGE",
-    match: (k) => k.includes("montant") && k.includes("voyage"),
-    type: "money",
-    numeric: true
-  },
-  {
-    label: "UNITÉ FACTURATION",
-    match: (k) => k.includes("unite") && k.includes("factur"),
-    fallbackMatch: (k) => k === "unite",
-    type: "text"
-  },
-  { label: "DATE CHARGEMENT", match: (k) => k.includes("date") && k.includes("chargement"), type: "date" },
-  { label: "LIEU CHARGEMENT", match: (k) => k.includes("lieu") && k.includes("chargement"), type: "text" },
-  { label: "DATE LIVRAISON", match: (k) => k.includes("date") && k.includes("livraison"), type: "date" },
-  { label: "LIEU LIVRAISON", match: (k) => k.includes("lieu") && k.includes("livraison"), type: "text" },
-  { label: "MARCHANDISE", match: (k) => k.includes("marchandise"), type: "text" }
-];
-
-/**
- * Résout la clé RÉELLE d'un champ du voyage pour une colonne d'informations :
- * 1re passe — matcher principal hors variantes techniques (*_effectif,
- * *_effective, *_precision, ex. date_livraison_effective) ; 2e passe —
- * matcher principal sur toute variante ; 3e passe — matcher de repli
- * (fallbackMatch, ex. "unite" seul pour UNITÉ FACTURATION). Retourne la clé
- * d'origine trouvée (lecture de valeur garantie), sinon undefined.
- */
-function resolveVoyageInfoKey(voyage, col) {
-  const keys = Object.keys(voyage || {});
-  const technical = /(effectif|effective|precision)/;
-  return (
-    keys.find((k) => col.match(normalizeCommandeKey(k)) && !technical.test(k.toLowerCase())) ||
-    keys.find((k) => col.match(normalizeCommandeKey(k))) ||
-    (col.fallbackMatch ? keys.find((k) => col.fallbackMatch(normalizeCommandeKey(k))) : undefined)
-  );
-}
-
-/** Valeur affichée d'une cellule du tableau INFORMATIONS DU VOYAGE : mêmes
- * règles de formatage que les tableaux existants (formatMoney/formatNumber/
- * formatDate, objets FormSolution réduits à leur texte utile via
- * extractObjectText, valeurs manquantes "—" — jamais undefined/null). */
-function formatVoyageInfoCellValue(col, raw) {
-  if (raw === undefined || raw === null || raw === "") return "—";
-  let value = raw;
-  if (value && typeof value === "object") value = extractObjectText(value);
-  if (value === undefined || value === null || value === "") return "—";
-  if (col.type === "money") return formatMoney(parseAmount(value)) || String(value);
-  if (col.type === "number") {
-    const hasDecimal = String(value).replace(",", ".").includes(".");
-    return formatNumber(parseAmount(value), hasDecimal ? 2 : 0) ?? String(value);
-  }
-  if (col.type === "date") return formatDate(value) || String(value);
-  return String(value);
-}
-
-/** Tableau "INFORMATIONS DU VOYAGE" du détail d'un voyage à facturer :
- * 12 colonnes fixes dans l'ordre demandé, UNE SEULE ligne construite depuis
- * le voyage cliqué (jamais un autre voyage ni des données générales).
- * Réutilise exactement les classes des sous-tableaux Master/Detail existants
- * (.detail-table-wrap / .data-table, .ref, .mono, .cell-num et alignement
- * numérique d'en-tête) — design identique, responsive compris. */
-function buildVoyageInfosTableHtml(voyage) {
-  const theadHtml = `<tr>${VOYAGE_INFOS_COLUMNS.map(
-    (col) => `<th${col.numeric ? ' class="cell-num"' : ""}>${col.label}</th>`
-  ).join("")}</tr>`;
-  const cellsHtml = VOYAGE_INFOS_COLUMNS.map((col) => {
-    const key = resolveVoyageInfoKey(voyage, col);
-    const raw = key !== undefined ? voyage[key] : undefined;
-    const val = formatVoyageInfoCellValue(col, raw);
-    const cls =
-      col.type === "ref"
-        ? ' class="ref"'
-        : col.type === "date"
-          ? ' class="mono"'
-          : col.type === "money" || col.type === "number"
-            ? ' class="mono cell-num"'
-            : "";
-    return `<td${cls}>${val}</td>`;
-  }).join("");
-  return (
-    `<div class="detail-title">INFORMATIONS DU VOYAGE</div>` +
-    `<div class="detail-table-wrap"><table class="data-table"><thead>${theadHtml}</thead><tbody><tr>${cellsHtml}</tr></tbody></table></div>`
-  );
-}
-
-/** Section "CHARGES À FACTURER" du détail : simple titre ajouté AU-DESSUS du
- * tableau EXISTANT des motifs facturables (buildMotifsTableHtml) — logique,
- * données, calculs, colonnes et message vide strictement inchangés. */
-function buildChargesAFacturerSectionHtml(motifs) {
-  return `<div class="detail-title">CHARGES À FACTURER</div>` + buildMotifsTableHtml(motifs);
-}
-
-/** Détail Master/Detail d'un voyage à facturer au clic : 1) INFORMATIONS DU
- * VOYAGE (tableau 12 colonnes ci-dessus, données du voyage cliqué) puis
- * 2) CHARGES À FACTURER (tableau existant des Motifs des actions DECARG dont
- * facturer_client = "Oui" — jamais les charges DECARG — logique inchangée). */
-function buildVoyagesAFacturerDetailHtml(voyage) {
-  const motifs = [];
-  getActionsChargesParCode([voyage], ["DECARG"]).forEach((action) => {
-    getMotifsFacturables(action).forEach((m) => motifs.push(m));
-  });
-  return buildVoyageInfosTableHtml(voyage) + buildChargesAFacturerSectionHtml(motifs);
 }
 
 /* ───────── Guérite ───────── */

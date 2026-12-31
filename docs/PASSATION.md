@@ -224,9 +224,12 @@ SQLite a besoin d'un disque permanent, ce que Vercel n'offre pas.
 
 ## 5. À savoir
 
-- Le jeu **Facturation** du générateur est vide : la vue
-  `jtrucks_factures_periode` n'existe plus côté FormSolution (erreur 400).
-  Cet échec est connu.
+- La facturation se fait dans le Monitor : plus aucun bloc ne lit de vue
+  FormSolution de factures (`jtrucks_factures_periode` supprimée). Les
+  chiffres (onglet Facturation, tableau de bord, alertes) viennent de
+  `/api/factures` (`legacy-src/js/factures-metrics.js`) ; le générateur de
+  rapports n'a plus de jeu Facturation (un rapport enregistré sur ce jeu
+  s'ouvre sur un autre jeu).
 - Le jeu **Administration** ne propose qu'un champ : ses données sont des
   listes imbriquées.
 - Une vue FormSolution peut échouer ponctuellement sur une longue période :

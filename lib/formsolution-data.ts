@@ -35,6 +35,7 @@
  * les réinsertions justes. Les heures stockées par le Monitor sont en UTC.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { TARGET_HOST, UPSTREAM_TIMEOUT_MS, upstreamUrl } from "./formsolution";
 
@@ -375,9 +376,27 @@ function sameRows(columns: Column[], a: Row[], b: Row[]): boolean {
 
 /* ───────── Sauvegardes ───────── */
 
+let resolvedBackupDir: string | null = null;
+
+/**
+ * Dossier des sauvegardes : ${DATA_DIR}/sauvegardes, sinon ./data/sauvegardes.
+ * Si ce dossier ne peut pas être créé (disque en lecture seule, comme sur
+ * Vercel où seul /tmp s'écrit), repli sur le dossier temporaire du système.
+ */
 export function backupDir(): string {
-  const base = process.env.DATA_DIR || path.join(process.cwd(), "data");
-  return path.resolve(/*turbopackIgnore: true*/ base, "sauvegardes");
+  if (resolvedBackupDir) return resolvedBackupDir;
+  const fallback = path.join(tmpdir(), "jtrucks-data", "sauvegardes");
+  const base = process.env.DATA_DIR || (process.env.VERCEL ? path.dirname(fallback) : path.join(process.cwd(), "data"));
+  const wanted = path.resolve(/*turbopackIgnore: true*/ base, "sauvegardes");
+  try {
+    mkdirSync(wanted, { recursive: true });
+    resolvedBackupDir = wanted;
+  } catch (err) {
+    console.warn(`[formsolution-data] sauvegardes impossibles dans ${wanted} (${(err as Error).message}) : repli sur ${fallback}`);
+    mkdirSync(fallback, { recursive: true });
+    resolvedBackupDir = fallback;
+  }
+  return resolvedBackupDir;
 }
 
 function saveBackup(table: string, before: Table, meta: Record<string, unknown>): string {
