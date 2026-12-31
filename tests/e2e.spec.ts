@@ -263,6 +263,56 @@ test("échec Facturation (factures du Monitor illisibles) : signalé seulement s
   await request.get(`${MOCK}/config?fail=`);
 });
 
+test("facture rejetée : reprise en brouillon, marquage, focus et blocs gardés, infos des lignes ajoutées", async ({ page }) => {
+  await openApp(page, "#tab=facturation");
+  await page.evaluate(() => {
+    const w = window as any;
+    FacturesState.user = { login: "demo", canEdit: true };
+    FacturesState.factures = [{
+      id: 9, reference: "004/26/GUI/-G", type: "Globale", statut: "REJETEE", client: "GUINNESS", codeClient: "GUI", factureLiee: "",
+      totaux: { net_a_payer: 1000 }, dateEcheance: "2027-01-30", createdBy: "autre", createdAt: "2026-12-31T08:00:00Z",
+      emittedBy: "autre", emittedAt: "2026-12-31T09:00:00Z",
+      contenu: { client: { nom: "GUINNESS", code: "GUI" }, lignes: [], infos: { marquage: "", delai_paiement: 30 }, perso: w.fcDefaultPerso("Globale"), emission: { sequence: 4, numero: "004", date: "2026-12-31" } },
+    }];
+    FacturesState.suivi = { disponible: true, evenements: [] };
+    FacturesState.loaded = true;
+    w.renderFactures();
+  });
+  await page.locator("#fc-list button", { hasText: "Reprendre" }).click();
+  await expect(page.locator(".fc-reprise")).toContainText("004A/26/GUI/-G");
+  expect(await page.evaluate(() => [FacturesState.editor.id, FacturesState.editor.infos.marquage, FacturesState.editor.reprise.facture_id])).toEqual([null, "A", 9]);
+  await expect(page.locator('#fc-editor [aria-label="Client"]')).toBeDisabled();
+
+  // « Nom du client sur la facture » est dans les coordonnées ; pied de page proposé
+  await page.locator('details[data-fc-key="coordonnees"] > summary').click();
+  await expect(page.locator('details[data-fc-key="coordonnees"] .fc-field__label').first()).toHaveText("Nom du client sur la facture");
+  await page.locator('details[data-fc-key="perso"] > summary').click();
+  await expect(page.locator('details[data-fc-key="perso"]')).toContainText("Numéro de page");
+
+  // Flèche « Descendre » : le bloc reste ouvert et la flèche garde le focus
+  const key = await page.locator(".fc-colorder__item").nth(1).getAttribute("data-key");
+  await page.locator(`[data-fc-focus="coldown:${key}"]`).click();
+  await expect(page.locator('details[data-fc-key="perso"]')).toHaveAttribute("open", "");
+  await expect(page.locator('details[data-fc-key="coordonnees"]')).toHaveAttribute("open", "");
+  await expect(page.locator(".fc-colorder__item").nth(2)).toHaveAttribute("data-key", key!);
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.fcFocus)).toBe(`coldown:${key}`);
+
+  // Lignes ajoutées (pro-forma) : informations saisissables, envoyées avec la ligne
+  await page.evaluate(() => {
+    const w = window as any;
+    FacturesState.editor = null;
+    const e = w.fcNewEditor("Proforma");
+    e.lignes = [w.fcManualLine()];
+    e.perso.colonnes = [...e.perso.colonnes, "reference_source"];
+    w.fcSetCols("lignes", ["reference_source", "date_chargement", "immatriculation", "description", "unite", "prix_unitaire", "quantite"]);
+    w.fcOpenEditor(e);
+  });
+  const imm = page.locator('.fc-info-input[aria-label="Immatriculation (ligne ajoutée)"]');
+  await imm.fill("LT 123 AB");
+  await expect(page.locator('.fc-info-input[aria-label="Date chargement (ligne ajoutée)"]')).toHaveAttribute("type", "date");
+  expect(await page.evaluate(() => (window as any).fcPayload(FacturesState.editor).lignes[0].infos)).toEqual({ immatriculation: "LT 123 AB" });
+});
+
 test("facturation recalculée sur les factures du Monitor (KPI, carte, Finance, alertes)", async ({ page }) => {
   await openApp(page);
   const res = await page.evaluate(() => {

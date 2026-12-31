@@ -242,6 +242,8 @@ export type Avance = {
 export type Perso = {
   entete: Record<string, boolean>;
   totaux: Record<string, boolean>;
+  /** Mentions du pied de page (numéro de page…) ; absent sur les anciennes factures : tout est imprimé. */
+  pied?: Record<string, boolean>;
   colonnes: string[];
   affichage: "lignes" | "une_ligne";
   description_globale: string;
@@ -256,6 +258,8 @@ export type Contenu = {
   avoir: { facture_initiale: string; motif: string } | null;
   perso: Perso;
   emission: { sequence: number; numero: string; date: string } | null;
+  /** Facture ajustée : reprise d'une facture rejetée, émise sous son numéro avec un marquage. */
+  reprise?: { facture_id: number; reference: string } | null;
 };
 
 export type Totaux = {
@@ -617,14 +621,23 @@ export async function listFactures(s: DataSession): Promise<ApiFacture[]> {
 export type FactureInput = {
   type: FactureType;
   client: { nom: string; prospect: boolean } & Partial<ClientInfo>;
-  /** Lignes de jtrucks_facture (identifiant) et lignes saisies (identifiant null) ; poids saisi ou null. */
-  lignes: (Omit<Ligne, "infos" | "avant"> & { poids: number | null })[];
+  /**
+   * Lignes de jtrucks_facture (identifiant) et lignes saisies (identifiant null) ; poids saisi ou null.
+   * `infos` : informations saisies d'une ligne ajoutée (celles d'une ligne de la table sont relues).
+   */
+  lignes: (Omit<Ligne, "infos" | "avant"> & { poids: number | null; infos: Ligne["infos"] })[];
   infos: Infos;
   avance: Avance | null;
   soldeDe: number | null;
   avoir: { facture_initiale: string; motif: string } | null;
   perso: Perso;
+  /** Id de la facture rejetée reprise par ce brouillon (création seulement). */
+  reprise: number | null;
 };
+
+/** Informations saisissables d'une ligne ajoutée (toutes celles de jtrucks_facture sauf le poids, saisi à part). */
+export const INFOS_SAISIES = SOURCE_FIELDS.filter((f) => f !== "poids");
+const INFOS_DATES = new Set<string>(["date_chargement", "date_livraison"]);
 
 function text(v: unknown, max: number, what: string): string {
   if (v === undefined || v === null) return "";
@@ -694,7 +707,15 @@ export function parseFactureInput(body: unknown): FactureInput {
       remise,
       tva: l.tva === true,
       poids: l.poids === undefined || l.poids === null || l.poids === "" ? null : amount(l.poids, `${what} : poids`),
+      infos: {} as Ligne["infos"],
     };
+    if (!identifiant) {
+      const src = obj(l.infos);
+      for (const f of INFOS_SAISIES) {
+        const v = INFOS_DATES.has(f) ? day(src[f], `${what} : ${f.replace(/_/g, " ")}`) : text(src[f], 200, `${what} : ${f.replace(/_/g, " ")}`);
+        if (v) ligne.infos[f] = v;
+      }
+    }
     if (!ligne.description) throw new InvalidFacture(`${what} : description obligatoire`);
     if (remise_mode === "valeur" && remise > ligne.prix_unitaire * ligne.quantite) throw new InvalidFacture(`${what} : la remise dépasse le montant`);
     return ligne;
@@ -751,8 +772,10 @@ export function parseFactureInput(body: unknown): FactureInput {
     colonnes: (Array.isArray(p.colonnes) ? p.colonnes : []).filter((x): x is string => typeof x === "string" && /^[a-z_]{1,40}$/.test(x)).slice(0, 30),
     affichage: p.affichage === "une_ligne" ? "une_ligne" : "lignes",
     description_globale: text(p.description_globale, 1000, "Description globale"),
+    pied: bools(p.pied),
   };
-  return { type, client, lignes, infos, avance, soldeDe, avoir, perso };
+  const reprise = typeof b.reprise === "number" && Number.isInteger(b.reprise) && b.reprise > 0 ? b.reprise : null;
+  return { type, client, lignes, infos, avance, soldeDe, avoir, perso, reprise };
 }
 
 /* ───────── Construction d'une facture (brouillon) ───────── */
@@ -785,7 +808,8 @@ async function findClient(s: DataSession, nom: string): Promise<Row | null> {
 }
 
 function ligneFromTable(input: FactureInput["lignes"][number], r: Row): Ligne {
-  const { poids, ...rest } = input;
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { poids, infos: _saisies, ...rest } = input;
   const infos: Ligne["infos"] = {};
   for (const f of SOURCE_FIELDS) {
     const v = r[f];
@@ -814,7 +838,8 @@ async function buildContenu(ctx: Ctx, input: FactureInput, factures: ApiFacture[
   if (input.type === "Solde") {
     const av = factures.find((f) => f.id === input.soldeDe);
     if (!av || av.type !== "Avance" || av.statut !== STATUT_EMISE) throw new InvalidFacture("La facture à solder doit être une avance émise.");
-    const other = factures.find((f) => f.type === "Solde" && f.contenu.solde?.avance_id === av.id && f.id !== draftId);
+    // Un solde rejeté ne compte plus : l'avance peut être soldée de nouveau.
+    const other = factures.find((f) => f.type === "Solde" && f.statut !== STATUT_REJETEE && f.contenu.solde?.avance_id === av.id && f.id !== draftId);
     if (other) throw new FactureConflict(`L'avance ${av.reference} a déjà un solde (${other.reference || `brouillon n° ${other.id}`}).`);
     client = av.contenu.client;
     lignes = av.contenu.lignes.map((l) => ({ ...l, avant: undefined }));
@@ -826,8 +851,8 @@ async function buildContenu(ctx: Ctx, input: FactureInput, factures: ApiFacture[
     client = clientFromInput(input, row);
     if (!input.lignes.length) throw new InvalidFacture(FROM_TABLE.includes(input.type) ? "Choisissez au moins une ligne à facturer." : "Saisissez au moins une ligne.");
     const saisie = (l: FactureInput["lignes"][number]): Ligne => {
-      const { poids, ...rest } = l;
-      return { ...rest, identifiant: null, infos: poids !== null ? { poids } : {} };
+      const { poids, infos, ...rest } = l;
+      return { ...rest, identifiant: null, infos: poids !== null ? { ...infos, poids } : { ...infos } };
     };
     if (FROM_TABLE.includes(input.type) && input.lignes.some((l) => l.identifiant)) {
       tableRows = (await readAllRows(s, LIGNES_TABLE)).rows;
@@ -868,6 +893,19 @@ async function buildContenu(ctx: Ctx, input: FactureInput, factures: ApiFacture[
     if (!avoir.motif) throw new InvalidFacture("Indiquez le motif de l'avoir.");
   } else avoir = null;
 
+  // Reprise d'une facture rejetée : fixée à la création du brouillon.
+  const repriseId = previous ? previous.contenu.reprise?.facture_id ?? null : input.reprise;
+  let reprise: Contenu["reprise"] = null;
+  if (repriseId) {
+    const orig = factures.find((f) => f.id === repriseId);
+    if (!orig || orig.statut !== STATUT_REJETEE || !orig.contenu.emission) throw new InvalidFacture("Seule une facture émise puis rejetée par le client se reprend.");
+    if (orig.type !== input.type) throw new InvalidFacture(`La facture ${orig.reference} est une facture ${orig.type} : la facture ajustée doit être du même type.`);
+    if (orig.contenu.client.nom !== client.nom) throw new InvalidFacture(`La facture ${orig.reference} est au client ${orig.contenu.client.nom} : la facture ajustée doit être au même client.`);
+    const autre = factures.find((f) => f.id !== draftId && f.statut !== STATUT_REJETEE && f.contenu.reprise?.facture_id === orig.id);
+    if (autre) throw new FactureConflict(`La facture ${orig.reference} est déjà reprise (${autre.reference || `brouillon n° ${autre.id} de ${autre.createdBy}`}).`);
+    reprise = { facture_id: orig.id, reference: orig.reference };
+  }
+
   const contenu: Contenu = {
     client,
     lignes,
@@ -877,6 +915,7 @@ async function buildContenu(ctx: Ctx, input: FactureInput, factures: ApiFacture[
     avoir,
     perso: input.perso,
     emission: null,
+    reprise,
   };
   const totaux = computeTotaux(input.type, contenu);
   if (input.type === "Avance" && totaux.avance !== null && totaux.avance > totaux.ttc) throw new InvalidFacture("L'avance dépasse le montant TTC.");
@@ -895,7 +934,7 @@ function headerRow(id: number, type: FactureType, statut: string, contenu: Conte
     statut,
     client: contenu.client.nom,
     code_client: contenu.client.code || null,
-    facture_liee: contenu.solde?.avance_reference || contenu.avoir?.facture_initiale || null,
+    facture_liee: contenu.reprise?.reference || contenu.solde?.avance_reference || contenu.avoir?.facture_initiale || null,
     montant_brut_ht: totaux.brut_ht,
     montant_remise: totaux.remise,
     montant_net_ht: totaux.net_ht,
@@ -1087,6 +1126,16 @@ export function emettre(s: DataSession, id: number, login: string, name: string)
     let reference: string;
     let counterDone: { fields: Field[]; before: Row[] } | null = null;
 
+    // Facture ajustée : numéro de la facture rejetée, avec un marquage, sans compteur.
+    const orig = c.reprise ? factures.find((x) => x.id === c.reprise!.facture_id) : null;
+    if (c.reprise) {
+      if (!orig || orig.statut !== STATUT_REJETEE || !orig.contenu.emission) throw new FactureConflict(`La facture reprise ${c.reprise.reference} n'est plus une facture rejetée.`);
+      const deja = factures.find((x) => x.id !== id && x.statut === STATUT_EMISE && x.contenu.reprise?.facture_id === orig.id);
+      if (deja) throw new FactureConflict(`La facture ${orig.reference} a déjà été ajustée (${deja.reference}).`);
+      if (!c.infos.marquage) throw new InvalidFacture(`Facture ajustée : indiquez le marquage ajouté au numéro (ex. ${orig.contenu.emission.numero}A).`);
+      if (c.infos.marquage.toUpperCase() === (orig.contenu.infos.marquage || "").toUpperCase()) throw new InvalidFacture(`Le marquage ${c.infos.marquage} est déjà celui de la facture rejetée : choisissez-en un autre.`);
+    }
+
     if (f.type === "Solde") {
       const av = factures.find((x) => x.id === c.solde?.avance_id);
       if (!av || av.statut !== STATUT_EMISE || !av.contenu.emission) throw new FactureConflict("L'avance à solder n'est plus émise.");
@@ -1095,7 +1144,15 @@ export function emettre(s: DataSession, id: number, login: string, name: string)
       numero = av.contenu.emission.numero;
       if (!c.client.code) throw new InvalidFacture("Le client n'a pas de code : impossible de numéroter la facture.");
       reference = `${numero}/${yy}/${c.client.code}/${SUFFIX.Solde}`;
+      // Solde déjà émis puis rejeté sous ce numéro : il se reprend (même numéro + marquage).
+      if (!orig && factures.some((x) => isEmise(x.statut) && x.reference === reference)) {
+        throw new FactureConflict(`La référence ${reference} est celle d'un solde rejeté : reprenez-le depuis la liste (bouton « Reprendre ») pour l'ajuster avec un marquage.`);
+      }
       checkReferenceLength(reference);
+    } else if (orig && orig.contenu.emission) {
+      sequence = orig.contenu.emission.sequence;
+      numero = orig.contenu.emission.numero;
+      reference = ""; // fixée plus bas, avec le marquage
     } else {
       // Compteur du client (d'un client divers : celui de « Clients Divers », code DIV).
       const clients = await readAllRows(s, ref.clientTable);
@@ -1118,6 +1175,13 @@ export function emettre(s: DataSession, id: number, login: string, name: string)
       const fields = await tableFields(s, ref.clientTable);
       const done = await updateRows(s, ref.clientTable, fields, [clientRow], [{ ...clientRow, [col]: sequence }], { kind: "facture-compteur", id, reference, by: login }, ref.clientKey);
       counterDone = { fields, before: done.before };
+    }
+    if (orig && orig.contenu.emission) {
+      // Même année et même code client que la facture rejetée.
+      const parts = orig.reference.split("/");
+      reference = `${orig.contenu.emission.numero}${c.infos.marquage}/${parts[1] || yy}/${parts[2] || c.client.code}/${SUFFIX[f.type]}`;
+      if (factures.some((x) => isEmise(x.statut) && x.reference === reference)) throw new FactureConflict(`La référence ${reference} existe déjà : choisissez un autre marquage.`);
+      checkReferenceLength(reference);
     }
     function checkReferenceLength(r: string) {
       // reference : 30 caractères ; numero_facture de jtrucks_facture : 20.

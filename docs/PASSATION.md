@@ -167,6 +167,32 @@ classeur de l'analyste n'était qu'un exemple.
     - PDF toujours en portrait, « APERÇU FACTURE » / « FACTURE », colonnes
       dans l'ordre choisi (glisser-déposer), intitulé sur deux lignes, délai
       de paiement sous Règlement, « Page n / N ».
+    - Ajustements du 31/12/2026 (branche `ajustements-facturation`) :
+      - Facture rejetée : bouton « Reprendre » (Globale, Avance, Solde). Il
+        ouvre un brouillon prérempli lié à la facture rejetée
+        (`contenu.reprise`, même type, même client, une seule reprise en
+        cours). À l'émission : même numéro avec un marquage obligatoire et
+        différent (004 → 004A/26/GUI/-G), même année et même code, compteur
+        du client inchangé. La rejetée reste dans la liste avec
+        « Ajustée : <réf.> » ; la nouvelle porte « Ajustée de <réf.> »
+        (colonne `facture_liee` aussi) et la mention sur le PDF. Un solde
+        rejeté ne bloque plus l'avance côté serveur, mais un nouveau solde
+        sous le même numéro est refusé : il faut le reprendre.
+      - Lignes ajoutées : toutes les informations sont saisissables (réf.
+        source, n° commande, BC, dates et lieux, marchandise, conteneur,
+        immatriculation, bordereau, logisticien, commercial, client final ;
+        `INFOS_SAISIES`) dans les colonnes affichées du tableau. Elles sont
+        enregistrées dans la facture et imprimées si la colonne est cochée.
+        Les lignes de `jtrucks_facture` restent en lecture seule.
+      - « Nom du client sur la facture » déplacé dans les coordonnées du
+        client. Option « Pied de page → Numéro de page » (`perso.pied`). Les
+        anciennes factures gardent le numéro.
+      - Redessin : les blocs dépliés (personnalisation, coordonnées) et le
+        focus sont gardés (glisser-déposer, flèches, cases des colonnes).
+      - Session expirée : la facture non enregistrée, le champ actif et
+        l'onglet sont mis de côté (`sessionStorage`) et rétablis après la
+        reconnexion du même utilisateur (`jtrucks:auth-expired`,
+        `urlApresConnexion`).
     - Messages d'erreur génériques ; le texte technique est replié sous
       « Détails » (`errorJson` de `lib/http.ts`).
     - Voyages : client lu aussi dans « Client : NOM » sans code et dans la

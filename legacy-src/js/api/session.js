@@ -53,6 +53,22 @@ function markAuthenticated() {
   _authExpiredHandled = false;
 }
 
+/** Onglet (et période) à rouvrir après une reconnexion due à l'expiration de la session. */
+const RETOUR_APRES_CONNEXION_KEY = "jtm_retour_apres_connexion";
+
+/** Adresse du tableau de bord après la connexion : celle d'avant l'expiration, si récente. */
+function urlApresConnexion() {
+  let r = null;
+  try {
+    r = JSON.parse(sessionStorage.getItem(RETOUR_APRES_CONNEXION_KEY) || "null");
+    sessionStorage.removeItem(RETOUR_APRES_CONNEXION_KEY);
+  } catch (_) {
+    r = null;
+  }
+  const ok = r && typeof r.hash === "string" && /^#[\w%=&.+-]*$/.test(r.hash) && Date.now() - r.at < 12 * 3600 * 1000;
+  return ok ? "/" + r.hash : "/";
+}
+
 function clearAuthenticated() {
   sessionStorage.removeItem(AUTH_SESSION_KEY);
   _loginPromise = null;
@@ -161,6 +177,17 @@ async function fetchWithCookies(url, options = {}) {
 function handleAuthExpired() {
   if (_authExpiredHandled) return;
   _authExpiredHandled = true;
+  // Travail en cours (facture non enregistrée, champ actif) et onglet : rétablis après la reconnexion.
+  try {
+    document.dispatchEvent(new CustomEvent("jtrucks:auth-expired"));
+  } catch (e) {
+    console.warn("Sauvegarde avant reconnexion impossible :", e);
+  }
+  try {
+    sessionStorage.setItem(RETOUR_APRES_CONNEXION_KEY, JSON.stringify({ hash: location.hash || "", at: Date.now() }));
+  } catch (_) {
+    /* stockage indisponible : retour au tableau de bord */
+  }
   clearAuthenticated();
   window.location.href = "/login?expired=1";
 }

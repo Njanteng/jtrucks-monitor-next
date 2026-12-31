@@ -2930,6 +2930,7 @@ table[data-cols="alertes"] td.alert-actions { white-space: nowrap; }
 .rj-msg ul { margin: 4px 0 0; padding-left: 18px; }
 .rj-msg--error { background: var(--danger-light); color: var(--dark); }
 .rj-msg--warning { background: var(--warning-light); color: #7a4b00; }
+.rj-msg--info { background: var(--info-light); color: var(--dark); }
 .rj-msg-inline { color: var(--danger); font-size: 12.5px; }
 .rj-btn-icon { height: 30px; padding: 0 9px; }
 .btn-refresh.rj-btn-danger { border-color: var(--danger); color: var(--danger); }
@@ -2976,6 +2977,7 @@ table[data-cols="alertes"] td.alert-actions { white-space: nowrap; }
 .fc-num--poids { min-width: 80px; max-width: 100px; }
 .fc-intitule { resize: vertical; min-height: 52px; }
 .fc-tag { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; background: var(--primary-light); color: var(--primary); white-space: nowrap; }
+.fc-tag--ok { background: var(--success-light); color: var(--success); }
 .fc-hint-inline { font-size: 11.5px; color: var(--warning, #a15c00); margin-top: 2px; }
 .fc-row--bloquee td { background: var(--surface-muted, #f4f5f7); }
 .fc-chips--sm .fc-chip { padding: 3px 11px; font-size: 12px; }
@@ -2989,6 +2991,7 @@ table[data-cols="alertes"] td.alert-actions { white-space: nowrap; }
 .fc-colorder__item.is-dragging { opacity: .45; }
 .fc-colorder__item.is-over { border-color: var(--primary); border-style: dashed; }
 .fc-colorder__item--off .fc-check { color: var(--text-muted); }
+.fc-colorder__item:focus-visible, .fc-colorder__item:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
 .fc-colorder__item .fc-check { flex: 1; }
 .fc-colorder__grip { color: var(--text-muted); }
 .fc-colorder__btns { display: inline-flex; gap: 2px; }
@@ -3036,6 +3039,8 @@ table[data-cols="alertes"] td.alert-actions { white-space: nowrap; }
 .fc-colpick[open] > summary { border-color: var(--primary); color: var(--primary); }
 .fc-colpick__panel { width: 300px; }
 .fc-lines__table td.fc-info { font-size: 12.5px; white-space: nowrap; }
+.fc-lines__table .fc-info-input { width: 9.5rem; height: 30px; font-size: 12.5px; padding: 2px 6px; }
+.fc-lines__table .fc-info-input--date { width: 8.5rem; }
 /* ───────── Modifier un dossier (dossier-edit.js) ───────── */
 .row-drawer__actions { display: flex; gap: 8px; margin-bottom: 12px; }
 .btn-refresh.de-primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
